@@ -150,7 +150,7 @@ Every row runs in a disposable macOS guest, and every script asserts and exits w
 | Clones, hard links, sparse, multi-extent, compressed, `DIR_STATS` | Refusals and edits | to do |
 | A fragmented file of 8,000 or more extents, versions sharing blocks, thousands of marker cases | Whole-leaf removal, step 6 at scale | to do |
 | Sparse 16 TB image | CABs, multi-block space manager | to do |
-| Encrypted sparsebundle on SMB, 64 MiB bands | Attach, commit, `hdiutil compact`, then Time Machine's own verification (Gate 1d) | to do |
+| Encrypted sparsebundle on SMB, 64 MiB bands | Attach, commit, `hdiutil compact`, then Time Machine's own verification (Gate 1d) | passed on macOS SMB with 8 MiB bands; Synology, 64 MiB bands and `compact` to do |
 | Reordered and torn writes, not only prefixes of the write order | Crash safety | to do |
 | Crash injection after every write in step 10 | Old or new state, never a mix | to do |
 
