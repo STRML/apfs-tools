@@ -29,7 +29,7 @@ Each claim carries one of these marks:
 | Snapshots | 65 (earlier notes said 64) | same |
 | Volume omap | 12,497,666 mappings in 167,917 nodes, 4 levels | same; about 640 MiB of nodes, and about 48 GiB of objects if every mapping is a live 4 KiB block |
 | Live files | 3,676,071 | same |
-| Target file | 31 versions across 57 of 65 backups, 532.5 GiB (size not yet rechecked). Found under `Data/` in 53 backups and `Macintosh HD - Data/` in 4: the volume folder was renamed, so the tool takes both paths | analyzer on the copy matches [DESIGN-PROMPT.md](../DESIGN-PROMPT.md) on backups and versions **[E]** |
+| Target file | 31 versions across 57 of 65 backups. Logical total 532.48 GiB, but versions share extents, so removing all of them frees **452.26 GiB** of distinct blocks, and 6,800 whole 64 MiB bands (425.0 GiB). Live holds none of it. Found under `Data/` in 53 backups and `Macintosh HD - Data/` in 4: the volume folder was renamed, so the tool takes both paths | analyzer on the copy matches [DESIGN-PROMPT.md](../DESIGN-PROMPT.md) on backups and versions **[E]** |
 
 ## On-disk model
 
@@ -70,7 +70,7 @@ live ──┘                          live ──▶ same OID, o_xid = new tra
 All steps run in one new transaction, `x_new`, on a copy. Nothing the previous checkpoint references is overwritten.
 
 1. **Admit.** Refuse the image unless every gate in the failure matrix passes.
-2. **Find.** For each snapshot and live, resolve the path to its inode, private stream ID, and file extents. Refuse hard links, shared streams, stream-backed xattrs, compressed files, and any clone-shared extent.
+2. **Find.** For each snapshot and live, resolve the path to its inode, private stream ID, and file extents. Refuse hard links, shared streams, stream-backed xattrs, compressed files, and any extent shared with a non-target file. Sharing between versions of the target is expected.
 3. **Plan the tree edits.** In each affected view, delete the inode, directory entry, xattr, dstream and extent records. Decrement the parent's `nchildren` and the frozen `apfs_num_files`. Rebalance when a node underflows. If the target uses `DIR_STATS`, update every ancestor.
 4. **Close over sharing.** For each node to be replaced, including one merged away by rebalancing, find the views that use its block. Resolve its OID at each view's xid, then confirm reachability by walking that view from its root along the node's first key. An OID that resolves to the same block but is not reached is a stale mapping; report it and stop. Rewrite the path in every view that does reach it. Repeat until nothing changes.
 5. **Write snapshot paths.** Give each rewritten node a fresh OID with `o_xid = ok_xid = x_k`, add its deleted marker at the next view, and write a new frozen superblock at the same `o_xid` with the new root OID. Live keeps its OIDs and uses `o_xid = x_new`.
@@ -148,6 +148,7 @@ Every row runs in a disposable macOS guest, and every script asserts and exits w
 | Same, file removed from live too, then 20 GB fill and rehash | Full lifetime, early frees | done **[V]** |
 | Time Machine disk, 12 or more backups with sharing runs | Closure across many views | to do |
 | Clones, hard links, sparse, multi-extent, compressed, `DIR_STATS` | Refusals and edits | to do |
+| A fragmented file of 8,000 or more extents, versions sharing blocks, thousands of marker cases | Whole-leaf removal, step 6 at scale | to do |
 | Sparse 16 TB image | CABs, multi-block space manager | to do |
 | Encrypted sparsebundle on SMB, 64 MiB bands | Attach, commit, `hdiutil compact`, then Time Machine's own verification (Gate 1d) | to do |
 | Reordered and torn writes, not only prefixes of the write order | Crash safety | to do |
@@ -180,6 +181,25 @@ Estimates come from [FEASIBILITY.md](../FEASIBILITY.md) and are unmeasured.
 
 - No Apple reference page numbers: the PDF was not read. Milestone 1 adds them, and post-2020 fields, beside each parsed structure.
 - The extended snapshot metadata object (`apfs_snap_meta_ext_obj_id`) is left alone, as in the spike. Nothing has tested changing it.
+
+## What the plan found on the real volume
+
+Read-only run on the copy, 2026-11-30, with `fsck_apfs` reading the same NAS: 3,960 s and 52,629 blocks.
+
+| Measure | Value |
+|---|---|
+| Tree nodes rewritten | 373 counted per view, 334 unique |
+| Tree nodes removed whole | 6,424 counted per view, 3,180 unique |
+| Views the sharing closure adds | 0 |
+| File extents, all versions | 252,556 |
+| Refusals for sharing (clones, hard links) | 0; every target block has reference count 1 |
+| Mappings to drop that an Apple deleted marker follows, with none before | 3,281 |
+| Older mappings that dropping would expose | 92 |
+
+- **The closure question is answered for this file:** the last eight backups and live do not hold it, so nothing else shares its tree nodes.
+- **Marker case at scale:** Phase 0 tested three such markers. The real file has 3,281, so a fixture needs thousands. The analyzer still reports `admitted: false` for them because it predates the step 6 rule.
+- **Node removal is new at this size:** about 8,100 extents per version delete thousands of whole leaves. The fixture's largest version has far fewer, so a fragmented-file fixture is required before the writer.
+- **Versions share blocks** through Time Machine's own copying, 80 GiB in total. Step 2's "refuse any clone-shared extent" must mean sharing with a non-target file only.
 
 ## Cutover and space
 
