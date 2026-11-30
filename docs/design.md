@@ -196,7 +196,7 @@ Read-only run on the copy, 2026-11-30, with `fsck_apfs` reading the same NAS: 3,
 | Mappings to drop that an Apple deleted marker follows, with none before | 3,281 |
 | Older mappings that dropping would expose | 92 |
 
-- **The closure question is answered for this file:** the last eight backups and live do not hold it, so nothing else shares its tree nodes.
+- **The closure is empty for this file.** Eight backups (August to November 2026) and live do not hold it, and the analyzer found no view outside the 57 that shares a replaced node.
 - **Marker case at scale:** Phase 0 tested three such markers. The real file has 3,281, so a fixture needs thousands. The analyzer still reports `admitted: false` for them because it predates the step 6 rule.
 - **Node removal is new at this size:** about 8,100 extents per version delete thousands of whole leaves. The fixture's largest version has far fewer, so a fragmented-file fixture is required before the writer.
 - **Versions share blocks** through Time Machine's own copying, 80 GiB in total. Step 2's "refuse any clone-shared extent" must mean sharing with a non-target file only.
