@@ -25,7 +25,10 @@ Each claim carries one of these marks:
 |---|---|---|
 | Container | 16.0 TB, 6.0 TB used, whole image disk, no partition map | `diskutil apfs list`, 2026-11-30 |
 | Volume | Role Backup, case-sensitive, not sealed, `FileVault: No` | same |
-| Superblock flag `APFS_FS_UNENCRYPTED` | not read yet **[A]** | analyzer confirms |
+| Superblock flags | `fs_flags` 0x1 (`APFS_FS_UNENCRYPTED`), compat 0x2, rocompat 0, incompat 0x8, role 0x180 | read from the copy, 2026-11-30 **[E]** |
+| Snapshots | 65 (earlier notes said 64) | same |
+| Volume omap | 12,497,666 mappings in 167,917 nodes, 4 levels | same; about 640 MiB of nodes, and about 48 GiB of objects if every mapping is a live 4 KiB block |
+| Live files | 3,676,071 | same |
 | Target file | 31 versions across 57 of 64 backups, 532.5 GiB | [DESIGN-PROMPT.md](../DESIGN-PROMPT.md) |
 
 ## On-disk model
@@ -90,7 +93,7 @@ The spike loads every tree into memory, which go-apfs-v3 caps at 16,000 nodes a 
 | Spike | Production |
 |---|---|
 | Loads every view's whole tree | Reads only root-to-leaf paths |
-| Finds sharing by comparing all node addresses | Looks up each replaced OID in each view: replaced nodes times 65 |
+| Finds sharing by comparing all node addresses | Looks up each replaced OID in each view: replaced nodes times 66 (65 snapshots and live) |
 | Re-derives every extentref record | Rewrites only records that overlap target ranges |
 | Accepts up to 2 TiB, no CABs | 16 TB, CABs, multi-block space manager |
 | Uses go-apfs-v3's checker | Own checker. go-apfs-v3's rejects a post-backup live volume, edited or not: `inode directory-reference count` |
