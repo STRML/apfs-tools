@@ -29,7 +29,7 @@ Each claim carries one of these marks:
 | Snapshots | 65 (earlier notes said 64) | same |
 | Volume omap | 12,497,666 mappings in 167,917 nodes, 4 levels | same; about 640 MiB of nodes, and about 48 GiB of objects if every mapping is a live 4 KiB block |
 | Live files | 3,676,071 | same |
-| Target file | 31 versions across 57 of 64 backups, 532.5 GiB | [DESIGN-PROMPT.md](../DESIGN-PROMPT.md) |
+| Target file | 31 versions across 57 of 65 backups. Logical total 532.48 GiB, but versions share extents, so removing all of them frees **452.26 GiB** of distinct blocks, and 6,800 whole 64 MiB bands (425.0 GiB). Live holds none of it. Found under `Data/` in 53 backups and `Macintosh HD - Data/` in 4: the volume folder was renamed, so the tool takes both paths | analyzer on the copy matches [DESIGN-PROMPT.md](../DESIGN-PROMPT.md) on backups and versions **[E]** |
 
 ## On-disk model
 
@@ -42,6 +42,7 @@ Each claim carries one of these marks:
 | Frozen superblock | Physical object named by `sblock_oid` in `j_snap_metadata_val_t` (offset 8). The extentref tree is named by the same record at offset 0. In the frozen superblock, offsets 144 (extentref) and 152 (snapshot metadata) are 0 in 6 of 6 | **[E]** |
 | Frozen `apfs_fs_alloc_count` | Phase 0 left it unchanged in snapshots | **[V]** accepted |
 | Extentref tree | A per-snapshot delta: `NEW` records and `UPDATE` counts. The first snapshot has 820 records, later ones 60, 15 and 16 | **[E]** |
+| Extentref tree transaction | A snapshot's extentref nodes can be newer than the snapshot: in the second-oldest backup (xid 19188) the root is at xid 21659, with a valid checksum. Bound them by the container's xid | **[E]** |
 | `UPDATE` owner | Must be `INVALID` (all ones), per go-apfs-v3's comment | **[A]** |
 | Node sharing | 286 to 305 of about 310 nodes per view are shared with another view | **[E]** |
 | Directory statistics | No `DIR_STATS` records or `MAINTAIN_DIR_STATS` inodes on the Time Machine fixture. Unknown on the target | **[E]** fixture, **[A]** target |
@@ -69,11 +70,11 @@ live ──┘                          live ──▶ same OID, o_xid = new tra
 All steps run in one new transaction, `x_new`, on a copy. Nothing the previous checkpoint references is overwritten.
 
 1. **Admit.** Refuse the image unless every gate in the failure matrix passes.
-2. **Find.** For each snapshot and live, resolve the path to its inode, private stream ID, and file extents. Refuse hard links, shared streams, stream-backed xattrs, compressed files, and any clone-shared extent.
+2. **Find.** For each snapshot and live, resolve the path to its inode, private stream ID, and file extents. Refuse hard links, shared streams, stream-backed xattrs, compressed files, and any extent shared with a non-target file. Sharing between versions of the target is expected.
 3. **Plan the tree edits.** In each affected view, delete the inode, directory entry, xattr, dstream and extent records. Decrement the parent's `nchildren` and the frozen `apfs_num_files`. Rebalance when a node underflows. If the target uses `DIR_STATS`, update every ancestor.
 4. **Close over sharing.** For each node to be replaced, including one merged away by rebalancing, find the views that use its block. Resolve its OID at each view's xid, then confirm reachability by walking that view from its root along the node's first key. An OID that resolves to the same block but is not reached is a stale mapping; report it and stop. Rewrite the path in every view that does reach it. Repeat until nothing changes.
 5. **Write snapshot paths.** Give each rewritten node a fresh OID with `o_xid = ok_xid = x_k`, add its deleted marker at the next view, and write a new frozen superblock at the same `o_xid` with the new root OID. Live keeps its OIDs and uses `o_xid = x_new`.
-6. **Drop replaced mappings.** Remove an omap entry that no view uses. If an older entry for that OID would become visible, replace the entry with a deleted marker. If Apple's deleted marker follows the dropped entry and nothing precedes it, stop: the spike never covered that marker and no test shows it is tolerated. **Blocks writer approval.**
+6. **Drop replaced mappings.** Remove an omap entry that no view uses. If an older entry for that OID would become visible, replace the entry with a deleted marker. If Apple's deleted marker follows the dropped entry and nothing precedes it, leave the marker. The Time Machine fixture contains this case (OIDs 1371, 1419 and 1460), and the edited disk passed every gate step with the three markers left behind **[V]** at that scale.
 7. **Rebase extentrefs.** For each target range, compute the per-view count before and after, then re-encode that range's delta from the first affected snapshot through live. Splitting a record keeps the original owner boundaries. The spike re-derives whole trees instead, so this step is new code and its oracle is the spike.
 8. **Queue freed blocks.** Add freed data and metadata to the main free queue at `x_new`. Their bitmap bits stay set, so nothing can reuse them while the previous checkpoint needs them. Refuse before writing if the queue, the internal pool, or the checkpoint ring cannot hold the result.
 9. **Allocate and update the space manager.** Allocate new blocks only from bits that are clear in the current bitmaps and not protected by any checkpoint. Update CABs, CIBs, bitmaps, the internal pool bitmap and its ring, and both free-queue trees. Every changed block is a copy.
@@ -147,6 +148,7 @@ Every row runs in a disposable macOS guest, and every script asserts and exits w
 | Same, file removed from live too, then 20 GB fill and rehash | Full lifetime, early frees | done **[V]** |
 | Time Machine disk, 12 or more backups with sharing runs | Closure across many views | to do |
 | Clones, hard links, sparse, multi-extent, compressed, `DIR_STATS` | Refusals and edits | to do |
+| A fragmented file of 8,000 or more extents, versions sharing blocks, thousands of marker cases | Whole-leaf removal, step 6 at scale | to do |
 | Sparse 16 TB image | CABs, multi-block space manager | to do |
 | Encrypted sparsebundle on SMB, 64 MiB bands | Attach, commit, `hdiutil compact`, then Time Machine's own verification (Gate 1d) | to do |
 | Reordered and torn writes, not only prefixes of the write order | Crash safety | to do |
@@ -179,6 +181,25 @@ Estimates come from [FEASIBILITY.md](../FEASIBILITY.md) and are unmeasured.
 
 - No Apple reference page numbers: the PDF was not read. Milestone 1 adds them, and post-2020 fields, beside each parsed structure.
 - The extended snapshot metadata object (`apfs_snap_meta_ext_obj_id`) is left alone, as in the spike. Nothing has tested changing it.
+
+## What the plan found on the real volume
+
+Read-only run on the copy, 2026-11-30, with `fsck_apfs` reading the same NAS: 3,960 s and 52,629 blocks.
+
+| Measure | Value |
+|---|---|
+| Tree nodes rewritten | 373 counted per view, 334 unique |
+| Tree nodes removed whole | 6,424 counted per view, 3,180 unique |
+| Views the sharing closure adds | 0 |
+| File extents, all versions | 252,556 |
+| Refusals for sharing (clones, hard links) | 0; every target block has reference count 1 |
+| Mappings to drop that an Apple deleted marker follows, with none before | 3,281 |
+| Older mappings that dropping would expose | 92 |
+
+- **The closure is empty for this file.** Eight backups (August to November 2026) and live do not hold it, and the analyzer found no view outside the 57 that shares a replaced node.
+- **Marker case at scale:** Phase 0 tested three such markers. The real file has 3,281, so a fixture needs thousands. The recorded plan shows `admitted: false` because that run predates the step 6 rule. The analyzer has since changed, and the new build has not run on the real volume.
+- **Node removal is new at this size:** about 8,100 extents per version delete thousands of whole leaves. The fixture's largest version has far fewer, so a fragmented-file fixture is required before the writer.
+- **Versions share blocks** through Time Machine's own copying, 80 GiB in total. Step 2's "refuse any clone-shared extent" must mean sharing with a non-target file only.
 
 ## Cutover and space
 
