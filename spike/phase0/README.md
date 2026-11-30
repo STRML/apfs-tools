@@ -28,9 +28,12 @@ Each row ran on `apfs.after` and `apfsx.after` with the same outcome.
 
 The no-marker row matters most: it passes `fsck_apfs` at first, then breaks when the kernel deletes a snapshot. A fresh OID needs a deleted marker, with `ov_size` 4096, at the next view's transaction. An `ov_size` of 0 is rejected.
 
+## Independent ownership check
+
+apfs-rescue's `refcheck.py` (run in the guest, plain mode) passes all 14 images. On `apfs.after`, the unexplained part of its allocation totals is the same -1 block in the control and in the relocate, single-snapshot, and full-removal images, so it shows no leaked blocks. It also passes the no-marker and future-xid images: it checks block ownership, so it does not see object-map or transaction errors.
+
 ## Not tested
 
 - A snapshot deleted from the middle of a chain (the fixtures have two)
 - Directory statistics, encrypted volumes, multi-terabyte containers, or CABs
 - Backup-role volumes and Time Machine itself
-- An ownership check independent of go-apfs-v3 and Apple
