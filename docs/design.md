@@ -177,6 +177,18 @@ Estimates come from [FEASIBILITY.md](../FEASIBILITY.md) and are unmeasured.
 - No Apple reference page numbers: the PDF was not read. Milestone 1 adds them, and post-2020 fields, beside each parsed structure.
 - The extended snapshot metadata object (`apfs_snap_meta_ext_obj_id`) is left alone, as in the spike. Nothing has tested changing it.
 
+## Cutover and space
+
+Pruning the reflink copy frees nothing on the NAS while the original exists, because the original still holds the same blocks. Any Synology snapshot of the share holds them too; whether one exists is unchecked. The roughly 530 GiB returns only when the original is deleted, which is also the fallback. Deleting the original is a one-way step that only the owner takes.
+
+The owner decides, before milestone 4:
+
+1. How many good backups the pruned copy must complete, and over how long, before Time Machine switches to it for good.
+2. When the original is deleted, after a restore test from the copy.
+3. Whether NAS snapshots of the share are removed, and when.
+
+Time Machine keeps writing to the original until the switch, so the copy goes stale. Copy, prune and switch in one planned window, or redo the copy.
+
 ## Open questions
 
 1. Does the target use `DIR_STATS`? The analyzer answers this.
