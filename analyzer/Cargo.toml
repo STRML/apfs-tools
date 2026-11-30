@@ -1,0 +1,12 @@
+[package]
+name = "apfs-analyze"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+
+[[bin]]
+name = "apfs-analyze"
+path = "src/main.rs"
+
+[dependencies]
+
