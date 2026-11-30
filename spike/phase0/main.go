@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/binary"
 	"flag"
 	"fmt"
 	"io"
@@ -34,32 +35,12 @@ func main() {
 	xid := flag.Uint64("xid", 0, "one snapshot")
 	future := flag.Bool("future", false, "negative control")
 	notomb := flag.Bool("notomb", false, "no tombstones")
+	noclose := flag.Bool("noclose", false, "skip sharing closure")
 	live := flag.Bool("live", false, "also remove from the live volume first")
 	noop := flag.Bool("noop", false, "only decode")
 	flag.Parse()
 	ctx := context.Background()
-	img, err := diskimage.Open(*in)
-	die("open", err)
-	f, err := os.Create(*out)
-	die("create", err)
-	_, err = io.Copy(f, io.NewSectionReader(img, 0, img.Size()))
-	die("copy", err)
-	var p part
-	buf := make([]byte, 36)
-	for _, q := range img.Partitions {
-		s, err := img.Partition(q.Index)
-		die("partition", err)
-		_, _ = s.ReadAt(buf, 0)
-		if string(buf[32:]) != "NXSB" {
-			continue
-		}
-		for at := int64(0); at < img.Size(); at += 512 {
-			if _, err := f.ReadAt(buf, at); err == nil && string(buf[32:]) == "NXSB" {
-				p = part{f, at, s.Size()}
-				break
-			}
-		}
-	}
+	p := openContainer(*in, *out)
 	before, err := apfs.ViewRecords(ctx, p)
 	die("before", err)
 	if *noop {
@@ -75,7 +56,7 @@ func main() {
 			_, err = apfs.Modify(ctx, p, []apfs.Change{{Operation: "rm", Path: "/Fixture/" + n}}, when)
 			die("live rm "+n, err)
 		}
-		e := apfs.FrozenEdit{Name: n, FutureXID: *future, NoTombstones: *notomb}
+		e := apfs.FrozenEdit{Name: n, FutureXID: *future, NoTombstones: *notomb, NoClosure: *noclose}
 		if *xid != 0 {
 			e.XIDs = []apfs.XID{apfs.XID(*xid)}
 		}
@@ -105,4 +86,35 @@ func main() {
 		fmt.Printf("view %d: records %d gone %d changed %d added %d\n", x, len(b), gone, changed, added)
 	}
 	fmt.Println("PASS userspace")
+}
+
+// openContainer edits *out: a decoded copy of a dmg, or an existing raw disk
+// (a clone the caller made) when no input is given.
+func openContainer(in, out string) part {
+	var f *os.File
+	var size int64
+	var err error
+	if in == "" {
+		f, err = os.OpenFile(out, os.O_RDWR, 0)
+		die("open raw", err)
+		info, err := f.Stat()
+		die("stat", err)
+		size = info.Size()
+	} else {
+		img, err := diskimage.Open(in)
+		die("open", err)
+		f, err = os.Create(out)
+		die("create", err)
+		size, err = io.Copy(f, io.NewSectionReader(img, 0, img.Size()))
+		die("copy", err)
+	}
+	buf := make([]byte, 48)
+	for at := int64(0); at < min(size, 1<<30); at += 512 {
+		if _, err := f.ReadAt(buf, at); err == nil && string(buf[32:36]) == "NXSB" {
+			blocks := binary.LittleEndian.Uint64(buf[40:])
+			return part{f, at, int64(blocks) * 4096}
+		}
+	}
+	die("container", fmt.Errorf("no NXSB"))
+	return part{}
 }

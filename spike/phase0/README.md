@@ -1,6 +1,6 @@
 # Phase 0 spike
 
-This spike edits filesystem trees inside retained APFS snapshots. On macOS 27.2 in a guest, `fsck_apfs` accepted every edit, and the kernel then mounted and deleted the edited snapshots cleanly. The fixtures are two-snapshot `asr` images with no volume role, so **this says nothing about Time Machine**.
+This spike edits filesystem trees inside retained APFS snapshots. On macOS 27.2 in a guest, `fsck_apfs` accepted every edit, and the kernel then mounted and deleted the edited snapshots cleanly. A small real Time Machine disk then survived an edit plus a full backup, restore and thinning cycle, with no `fsck_apfs` warnings. Scale is untested: the Time Machine disk is 20 GB with four backups.
 
 **Run `guest.sh` only in a disposable macOS guest.** An edited image can panic the kernel, even on `hdiutil attach -nomount`.
 
@@ -8,6 +8,8 @@ This spike edits filesystem trees inside retained APFS snapshots. On macOS 27.2 
 |---|---|
 | `mutate_frozen.go` | Edits the trees; copy into `apfs/` in go-apfs-v3 |
 | `main.go` | Builds one edited image; copy into `cmd/spike/` |
+| `fork.patch` | Lets go-apfs-v3 accept the Backup role (`0x180`) and snapshot-COW-exempt inodes |
+| `mkbackups.sh`, `hashall.sh`, `tmgate.sh` | Make the Time Machine fixture, hash every backup, run the cycle |
 | `guest.sh` | Runs `fsck_apfs -n`, mounts and hashes each snapshot, then deletes snapshots in two orders |
 
 Base: go-apfs-v3 commit `d5d8bb3ed221471b30fd8aea1aff80ea2265a499` (MIT). Fixtures: macOS 27 `snapshot-history` images in release `fixtures/2026.10.22-39822750233`.
@@ -32,8 +34,24 @@ The no-marker row matters most: it passes `fsck_apfs` at first, then breaks when
 
 apfs-rescue's `refcheck.py` (run in the guest, plain mode) passes all 14 images. On `apfs.after`, the unexplained part of its allocation totals is the same -1 block in the control and in the relocate, single-snapshot, and full-removal images, so it shows no leaked blocks. It also passes the no-marker and future-xid images: it checks block ownership, so it does not see object-map or transaction errors.
 
+## Time Machine gate, 2026-11-30
+
+The fixture is a Backup-role, case-sensitive, unencrypted 20 GB disk with four real backups holding three versions of a 24 MB `vm.hds`. The edit removes it from all four.
+
+| Step | Unedited control | Edit without sharing closure | Edit with sharing closure |
+|---|---|---|---|
+| `fsck_apfs -n` after the edit | clean | clean | clean |
+| All other files, all backups | identical | identical | identical |
+| `tmutil restore` from an old backup | pass | not tested | pass |
+| Next backup, then one with a changed `vm.hds` | clean | **orphan omap warnings** | clean |
+| Thin a middle backup, then the oldest | clean | orphan omap warnings | clean |
+
+The middle column is the second defect that `fsck_apfs` alone did not show. The newest snapshot and the live volume shared a tree node. The edit moved the snapshot off it and left live behind, and the next backup's rewrite then orphaned the old version. **Every view that shares a replaced node, live included, must move off it in the same transaction.**
+
+The live volume keeps the newest version until Time Machine drops it, so the edit freed 48 MB of 72 MB. Rerunning the whole `asr` matrix with the closure gave the same results as the table above.
+
 ## Not tested
 
-- A snapshot deleted from the middle of a chain (the fixtures have two)
+- Removing the file from a subset of Time Machine backups, or from live as well
+- The Time Machine app interface, and backing up to a network sparsebundle
 - Directory statistics, encrypted volumes, multi-terabyte containers, or CABs
-- Backup-role volumes and Time Machine itself

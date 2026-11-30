@@ -1,0 +1,54 @@
+diff --git a/apfs/mutate.go b/apfs/mutate.go
+index ce1dc53..ed0d825 100644
+--- a/apfs/mutate.go
++++ b/apfs/mutate.go
+@@ -202,7 +202,7 @@ func openMutationVolume(ctx context.Context, disk MutableSource, volumeUUID stri
+ 	return m, nil
+ }
+ func admitMutationVolume(v *Volume) error {
+-	if v.EncryptionRollingStateOID != 0 || v.Sealed || v.Role != 0 || v.CompatibleFeatures&^uint64(2) != 0 || v.ReadOnlyCompatibleFeatures != 0 || v.IncompatibleFeatures&^uint64(0xf) != 0 || v.rootType != 2 {
++	if v.EncryptionRollingStateOID != 0 || v.Sealed || v.Role != 0 && v.Role != 0x180 || v.CompatibleFeatures&^uint64(2) != 0 || v.ReadOnlyCompatibleFeatures != 0 || v.IncompatibleFeatures&^uint64(0xf) != 0 || v.rootType != 2 {
+ 		return fmt.Errorf("APFS volume mutation profile: %w", filesystem.ErrUnsupported)
+ 	}
+ 	if v.Encrypted {
+diff --git a/apfs/storage.go b/apfs/storage.go
+index 6e7a247..445889f 100644
+--- a/apfs/storage.go
++++ b/apfs/storage.go
+@@ -304,8 +304,8 @@ func (s *storageChecker) check() error {
+ 	s.mapHeader, s.cmap = mapHeader, cmap
+ 	for i := range s.c.Volumes {
+ 		v := &s.c.Volumes[i]
+-		if v.EncryptionRollingStateOID != 0 || v.Sealed || v.Role != 0 || v.ReadOnlyCompatibleFeatures != 0 || v.IncompatibleFeatures&^uint64(0xf) != 0 || v.CompatibleFeatures&^uint64(2) != 0 || v.rootType != 2 {
+-			return fmt.Errorf("volume %s storage profile: %w", v.UUID, filesystem.ErrUnsupported)
++		if v.EncryptionRollingStateOID != 0 || v.Sealed || v.Role != 0 && v.Role != 0x180 || v.ReadOnlyCompatibleFeatures != 0 || v.IncompatibleFeatures&^uint64(0xf) != 0 || v.CompatibleFeatures&^uint64(2) != 0 || v.rootType != 2 {
++			return fmt.Errorf("volume %s storage profile role=%#x compat=%#x rocompat=%#x incompat=%#x flags=%#x: %w", v.UUID, v.Role, v.CompatibleFeatures, v.ReadOnlyCompatibleFeatures, v.IncompatibleFeatures, v.Flags, filesystem.ErrUnsupported)
+ 		}
+ 		if v.Encrypted {
+ 			if v.Flags != 8 {
+diff --git a/apfs/storage_streams.go b/apfs/storage_streams.go
+index ba57057..8b55bde 100644
+--- a/apfs/storage_streams.go
++++ b/apfs/storage_streams.go
+@@ -4,6 +4,7 @@ import (
+ 	"bytes"
+ 	"context"
+ 	"fmt"
++	"os"
+ 	"math"
+ 
+ 	"github.com/deploymenttheory/go-apfs-v3/filesystem"
+@@ -77,9 +78,12 @@ func scanStorageStreams(ctx context.Context, records []buildRecord, blocks uint6
+ 			}
+ 			s.inodes[p.id] = r
+ 			flags := le.Uint64(r.value[48:])
+-			if flags&^uint64(0x7fffff) != 0 || flags&(0x80|0x800|0x400000) != 0 {
++			if flags&^uint64(0x7fffff) != 0 || flags&(0x80|0x800) != 0 {
+ 				return nil, fmt.Errorf("unfinished/exempt inode storage flags %#x: %w", flags, filesystem.ErrUnsupported)
+ 			}
++			if flags&0x400000 != 0 && os.Getenv("SPIKE_DEBUG") != "" {
++				fmt.Fprintf(os.Stderr, "exempt inode %d parent %d mode %o flags %#x\n", p.id, le.Uint64(r.value), le.Uint16(r.value[80:]), flags)
++			}
+ 			switch le.Uint16(r.value[80:]) & 0170000 {
+ 			case 0100000:
+ 				files++

@@ -19,6 +19,7 @@ type FrozenEdit struct {
 	Name         string // unique file name to remove; empty relocates one leaf unchanged
 	FutureXID    bool   // negative control: stamp nodes with the live transaction
 	NoTombstones bool   // omit deleted markers for fresh OIDs at the next view
+	NoClosure    bool   // leave sharing views on replaced nodes (known bad)
 }
 
 type FrozenReport struct {
@@ -58,20 +59,17 @@ func (m *mutation) editFrozen(edit FrozenEdit, report *FrozenReport) error {
 	if err != nil {
 		return err
 	}
-	replaced := map[uint64]bool{}
-	supers := map[uint64]bool{}
-	edited := map[XID][]byte{}
+	supers := map[XID][]byte{}
 	for i, snap := range state.snapshots {
 		if len(edit.XIDs) != 0 && !slices.Contains(edit.XIDs, snap.XID) {
 			continue
 		}
 		view := state.views[i]
 		view.fs.newOID = m.nextOID
-		super, err := m.readObject(uint64(snap.superblock), 13, 0x40000000)
+		super, err := m.snapshotSuper(snap)
 		if err != nil {
 			return err
 		}
-		super = bytes.Clone(super)
 		removed, err := m.editFrozenTree(view.fs, edit.Name, super)
 		if err != nil {
 			return fmt.Errorf("snapshot %d: %w", snap.XID, err)
@@ -79,6 +77,21 @@ func (m *mutation) editFrozen(edit FrozenEdit, report *FrozenReport) error {
 		if edit.Name != "" && removed == 0 {
 			continue
 		}
+		supers[snap.XID] = super
+		report.Records += removed
+	}
+	if !edit.NoClosure {
+		if err = m.closeOverSharing(supers); err != nil {
+			return err
+		}
+	}
+	replaced, oldSupers := map[uint64]bool{}, map[uint64]bool{}
+	for i, snap := range state.snapshots {
+		super := supers[snap.XID]
+		if super == nil {
+			continue
+		}
+		view := state.views[i]
 		next := m.xid
 		if i+1 < len(state.snapshots) {
 			next = uint64(state.snapshots[i+1].XID)
@@ -96,20 +109,18 @@ func (m *mutation) editFrozen(edit FrozenEdit, report *FrozenReport) error {
 		if err = m.write(super, address*4096); err != nil {
 			return err
 		}
-		supers[uint64(snap.superblock)] = true
-		edited[snap.XID] = super
+		oldSupers[uint64(snap.superblock)] = true
 		old.metadata[address] = true
 		if err = patchSnapshot(metadata, snap.XID, 8, address); err != nil {
 			return err
 		}
 		report.Edited = append(report.Edited, snap.XID)
 		report.Nodes += n
-		report.Records += removed
 	}
-	if err = m.rebaseFrozenExtents(metadata, edited); err != nil {
+	if err = m.rebaseFrozenExtents(metadata, supers); err != nil {
 		return err
 	}
-	if err = m.retireFrozen(replaced, supers); err != nil {
+	if err = m.retireFrozen(replaced, oldSupers); err != nil {
 		return err
 	}
 	if err = m.writeTree(metadata, true); err != nil {
@@ -117,6 +128,58 @@ func (m *mutation) editFrozen(edit FrozenEdit, report *FrozenReport) error {
 	}
 	le.PutUint64(m.super[152:], metadata.rootNode.address)
 	return nil
+}
+
+func (m *mutation) snapshotSuper(snap snapshotRecord) ([]byte, error) {
+	super, err := m.readObject(uint64(snap.superblock), 13, 0x40000000)
+	return bytes.Clone(super), err
+}
+
+// A view left on a replaced node's old object-map version makes the kernel keep
+// that version for a snapshot that no longer uses it, and it becomes an orphan.
+// Move every sharing view, live included, off the node in this transaction.
+func (m *mutation) closeOverSharing(supers map[XID][]byte) error {
+	state := m.ownership
+	for changed := true; changed; {
+		changed = false
+		dirty := map[uint64]bool{}
+		for _, view := range state.views {
+			for n := range view.fs.dirty {
+				dirty[n.address] = n.address != 0
+			}
+			for _, n := range view.fs.removed {
+				dirty[n.address] = n.address != 0
+			}
+		}
+		for i, view := range state.views {
+			before := len(view.fs.dirty)
+			markSharing(view.fs, view.fs.rootNode, dirty)
+			if len(view.fs.dirty) == before {
+				continue
+			}
+			changed = true
+			if i == len(state.snapshots) || supers[state.snapshots[i].XID] != nil {
+				continue
+			}
+			super, err := m.snapshotSuper(state.snapshots[i])
+			if err != nil {
+				return err
+			}
+			supers[state.snapshots[i].XID] = super
+		}
+	}
+	return nil
+}
+
+func markSharing(t *cowTree, n *buildTreeNode, dirty map[uint64]bool) bool {
+	hit := n.address != 0 && dirty[n.address]
+	for _, child := range n.children {
+		hit = markSharing(t, child, dirty) || hit
+	}
+	if hit {
+		t.dirty[n] = true
+	}
+	return hit
 }
 
 func patchSnapshot(metadata *cowTree, xid XID, offset int, address uint64) error {
@@ -319,8 +382,13 @@ func (m *mutation) rebaseFrozenExtents(metadata *cowTree, edited map[XID][]byte)
 }
 
 func (m *mutation) retireFrozen(replaced, supers map[uint64]bool) error {
+	rewritten := map[uint64]bool{}
 	for _, view := range m.ownership.views {
 		for _, n := range view.fs.reachable() {
+			if view.fs == m.fs && m.fs.dirty[n] && replaced[n.address] {
+				rewritten[n.address] = true
+				continue
+			}
 			delete(replaced, n.address)
 		}
 	}
@@ -341,6 +409,9 @@ func (m *mutation) retireFrozen(replaced, supers map[uint64]bool) error {
 	}
 	for _, address := range slices.Sorted(maps.Keys(replaced)) {
 		delete(m.history.metadata, address)
+		if rewritten[address] {
+			continue // commit's writeTree retires live nodes as it rewrites them
+		}
 		if err := m.retireMetadata(address, true); err != nil {
 			return err
 		}
