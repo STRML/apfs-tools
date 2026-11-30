@@ -1,6 +1,6 @@
 # Feasibility, risk, and effort assessment
 
-**Verdict:** Editing an APFS Time Machine snapshot offline to remove a single file is technically feasible if two conditions hold: the APFS volume inside the sparsebundle is unencrypted (`APFS_FS_UNENCRYPTED`), and macOS `fsck_apfs` accepts backdated-XID, fresh-OID snapshot B-trees. No public tool mutates APFS snapshots in place, so the right move is a 2-4 hour Phase 0 spike on a 100 MiB fixture before committing to a full writer.
+**Verdict:** Editing an APFS Time Machine snapshot offline to remove a single file is technically feasible if two conditions hold: the APFS volume inside the sparsebundle is unencrypted (`APFS_FS_UNENCRYPTED`), and macOS `fsck_apfs` accepts backdated-XID, fresh-OID snapshot B-trees. No public tool we found (searched 2026-11-30) edits file contents inside an existing APFS snapshot; the closest, `go-apfs-v3` and `apfs-explorer`, delete whole snapshots and rewrite the surviving snapshot metadata. So the right move is a 2-4 hour Phase 0 spike on a 100 MiB fixture before committing to a full writer.
 
 See [DESIGN-PROMPT.md](DESIGN-PROMPT.md) for the target requirements and [README.md](README.md) for the repo overview.
 
@@ -46,7 +46,7 @@ Deleting inode, directory entry, xattr, and file-extent records is not enough to
 | 16 TB Space Manager CABs | A 16 TB container holds ~4 billion 4 KiB blocks and uses Chunk Address Blocks (CABs) above its CIBs, plus `sm_ip_bm` and `spaceman_free_queue_t`. Small (<200 GB) fixtures never create CABs, so test against a local sparse 16 TB `.sparseimage` (~20 MB on disk) |
 
 ### 4. Sparsebundle encryption vs APFS native encryption
-`hdiutil attach -nomount` decrypts AES-256 sparsebundle bands and exposes `/dev/rdiskN`. If the APFS volume inside the sparsebundle is also APFS-encrypted (`APFS_FS_UNENCRYPTED` unset), `/dev/rdiskN` still holds ciphertext blocks and edits require APFS keybag/VEK decryption plus `j_crypto_val_t` refcount updates. Check `diskutil apfs list` on the attached read-only copy in Phase 0 before writing a line of writer code.
+`hdiutil attach -nomount` decrypts AES-256 sparsebundle bands and exposes `/dev/rdiskN`. If the APFS volume inside the sparsebundle is also APFS-encrypted (`APFS_FS_UNENCRYPTED` unset), `/dev/rdiskN` still holds ciphertext blocks and edits require APFS keybag/VEK decryption plus `j_crypto_val_t` refcount updates. Checked 2026-11-30 on the target image, attached read-only: `diskutil apfs list` reports `FileVault: No`, role Backup, case-sensitive, 16.0 TB container. The Phase 0 parser still has to confirm `APFS_FS_UNENCRYPTED` in the volume superblock.
 
 ### 5. NAS space reclamation (`hdiutil compact` and 64 MiB bands)
 Freeing 532.5 GiB inside APFS's Space Manager increases free space inside the container (delaying future sparsebundle growth), but it does not shrink the `.sparsebundle` on the NAS until `hdiutil compact` runs. `hdiutil compact` can only delete whole 64 MiB bands that become 100% free. If small files share bands with the deleted VM disk extents, physical NAS savings will be lower than 532.5 GiB. Milestone 1 (read-only) must compute exact whole-band reclamation before any write runs.
@@ -92,7 +92,7 @@ If Phase 0 reveals APFS native encryption inside the sparsebundle, add **+2-4 da
 | Risk | Likelihood | Impact | Gate / mitigation |
 |---|---|---|---|
 | Undocumented macOS `fsck_apfs` invariant rejects retroactive snapshot edits | Medium-High | **Project blocker** | Phase 0 spike proves the exact edit pattern on a 100 MiB fixture in 2-4 hours |
-| APFS native encryption inside the sparsebundle | Medium-High | **High (+2-4 days or stop)** | Run `diskutil apfs list` on the attached read-only copy in Phase 0 |
+| APFS native encryption inside the sparsebundle | Low (`FileVault: No`, 2026-11-30) | **High (+2-4 days or stop)** | `diskutil apfs list` done; parser confirms the superblock flag in Phase 0 |
 | Dormant `extentref` bug fails later during Time Machine thinning | Medium | **Critical (future backup loss)** | Mandatory reaper torture test (`deleteSnapshot` in all orders + `fsck_apfs -n` + new incremental TM backup) |
 | 16 TB CAB / multi-level B-tree / SMB drop bugs unseen on small fixtures | Medium | **High** | Sparse 16 TB `.sparseimage` fixture; non-destructive CoW commits + local undo log; abort if `nx_reaper_oid` is active |
 | 64 MiB band fragmentation limits NAS space reclaimed by `hdiutil compact` | Medium-High | **Medium** | Milestone 1 read-only analyzer reports exact whole-band reclamation before any write |
@@ -102,4 +102,5 @@ If Phase 0 reveals APFS native encryption inside the sparsebundle, add **+2-4 da
 
 1. Gate 0 (after 2-4 hours): stop and re-evaluate if (a) the APFS volume is natively encrypted and VEK support isn't worth the extra scope, or (b) the 100 MiB fixture edit cannot pass both `fsck_apfs -n` and `diskutil apfs deleteSnapshot`.
 2. Gate 1 (after `docs/design.md`): reviewer approves exact struct layouts, OMAP/XID strategy, delta `extentref` algorithm, and failure matrix before any disk-writing code is written.
-3. Gate 2 (after Milestone 1 read-only scan of the real reflink copy): check the reported reclaimable 64 MiB bands and clone-conflict count to confirm the actual NAS space win justifies running the writer.
+3. Gate 1b (before the production writer): remove a file from a small real Time Machine backup (Backup-role volume) in a disposable guest, then browse, restore, run the next incremental backup and thin a snapshot. Gate 0 does not cover this: its fixtures are `asr` snapshots on a no-role volume.
+4. Gate 2 (after Milestone 1 read-only scan of the real reflink copy): check the reported reclaimable 64 MiB bands and clone-conflict count to confirm the actual NAS space win justifies running the writer.
