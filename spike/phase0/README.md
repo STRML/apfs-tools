@@ -1,6 +1,6 @@
 # Phase 0 spike
 
-This spike edits filesystem trees inside retained APFS snapshots. It passes go-apfs-v3's userspace ownership check. **Neither `fsck_apfs` nor the kernel has tested its output yet**, and its fixtures are `asr` snapshots, not Time Machine backups.
+This spike edits filesystem trees inside retained APFS snapshots. On macOS 27.2 in a guest, `fsck_apfs` accepted every edit, and the kernel then mounted and deleted the edited snapshots cleanly. The fixtures are two-snapshot `asr` images with no volume role, so **this says nothing about Time Machine**.
 
 **Run `guest.sh` only in a disposable macOS guest.** An edited image can panic the kernel, even on `hdiutil attach -nomount`.
 
@@ -12,11 +12,25 @@ This spike edits filesystem trees inside retained APFS snapshots. It passes go-a
 
 Base: go-apfs-v3 commit `d5d8bb3ed221471b30fd8aea1aff80ea2265a499` (MIT). Fixtures: macOS 27 `snapshot-history` images in release `fixtures/2026.10.22-39822750233`.
 
-## Userspace results, 2026-11-30
+## Results, 2026-11-30
 
-| Case | apfs.after | apfsx.after | apfs.live |
-|---|---|---|---|
-| Relocate one leaf path | pass | pass | not run |
-| Remove from one snapshot | pass | pass | not run |
-| Remove a file everywhere, freeing its data | pass | pass | pass |
-| Future `o_xid` (must fail) | rejected | rejected | not run |
+Each row ran on `apfs.after` and `apfsx.after` with the same outcome.
+
+| Case | go-apfs-v3 check | `fsck_apfs -n` | Files per snapshot | `deleteSnapshot`, oldest or newest first |
+|---|---|---|---|---|
+| Unedited control | pass | pass | baseline | pass |
+| Relocate one leaf path | pass | pass | identical | pass |
+| Remove `binary.bin` from one snapshot | pass | pass | 1 gone, others identical | pass |
+| Remove `empty` from both snapshots, kept live | pass | pass | 2 gone | pass |
+| Remove `binary.bin` and `clone.bin` everywhere | pass | pass | 4 gone | pass |
+| Same, without object-map deletion markers | pass | pass | 4 gone | **orphan omap warnings** |
+| Future `o_xid` (must fail) | rejected | rejected: `invalid o_xid (0x13, expected 0x10)` | does not mount | fails until the edited snapshots are gone |
+
+The no-marker row matters most: it passes `fsck_apfs` at first, then breaks when the kernel deletes a snapshot. A fresh OID needs a deleted marker, with `ov_size` 4096, at the next view's transaction. An `ov_size` of 0 is rejected.
+
+## Not tested
+
+- A snapshot deleted from the middle of a chain (the fixtures have two)
+- Directory statistics, encrypted volumes, multi-terabyte containers, or CABs
+- Backup-role volumes and Time Machine itself
+- An ownership check independent of go-apfs-v3 and Apple

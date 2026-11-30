@@ -233,6 +233,7 @@ func (m *mutation) writeFrozenTree(t *cowTree, xid, next uint64, edit FrozenEdit
 		if !edit.NoTombstones {
 			dead := make([]byte, 16)
 			le.PutUint32(dead, 1)
+			le.PutUint32(dead[4:], 4096)
 			if err = m.vmap.put(append(buildUint64(oid), buildUint64(next)...), dead); err != nil {
 				return 0, err
 			}
@@ -332,6 +333,7 @@ func (m *mutation) retireFrozen(replaced, supers map[uint64]bool) error {
 		if ok && bytes.Equal(older.key[:8], r.key[:8]) && le.Uint32(older.value)&1 == 0 {
 			value = make([]byte, 16)
 			le.PutUint32(value, 1)
+			le.PutUint32(value[4:], 4096)
 		}
 		if err := m.vmap.put(r.key, value); err != nil {
 			return err

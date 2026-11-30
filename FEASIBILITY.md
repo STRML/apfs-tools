@@ -28,7 +28,7 @@ Two properties of APFS make retroactive editing much trickier than a normal file
 ### 1. The retroactive `o_xid` / OMAP paradox
 You cannot write a replacement snapshot B-tree node with the live container's new `nx_next_xid` because `fsck_apfs` rejects snapshot nodes newer than the snapshot's `xid`. You also cannot overwrite a shared virtual OID at `x_k` without changing what `S_{k+1}` resolves, unless you insert guarding entries at later boundaries.
 
-The cleanest candidate design allocates fresh virtual OIDs for rewritten nodes in each affected snapshot, stamps them with backdated `o_xid = x_k`, bubbles copy-on-write copies up to each snapshot's frozen `apfs_root_tree_oid`, and rewrites that snapshot's physical `sblock_oid`. That leaves untouched snapshots and the live volume completely alone. Nobody has proved in public code that macOS `fsck_apfs` accepts this pattern, so Phase 0 must test it first.
+The cleanest candidate design allocates fresh virtual OIDs for rewritten nodes in each affected snapshot, stamps them with backdated `o_xid = x_k`, bubbles copy-on-write copies up to each snapshot's frozen `apfs_root_tree_oid`, and rewrites that snapshot's physical `sblock_oid`. That leaves untouched snapshots and the live volume completely alone. Phase 0 tested this on macOS 27.2: `fsck_apfs` and the kernel accept it on two-snapshot images if each fresh OID gets a deleted marker (`ov_size` 4096) at the next view. Without the marker, `fsck_apfs` passes and later snapshot deletion leaves orphan omap mappings.
 
 ### 2. Delta `extentref_tree` birth-to-death cancellation
 In the diagram above, an extent created in `S5`, unchanged through `S12`, and replaced before `S13` has `+1` in `S5`, nothing in `S6..S12`, and `-1` in `S13`. Removing the file across `S5..S12` requires canceling both the birth entry in `S5` and the death delta in `S13`. Leaving the `-1` in `S13` causes a refcount underflow.
@@ -83,6 +83,7 @@ Freeing 532.5 GiB inside APFS's Space Manager increases free space inside the co
 | **Phase 2: Read-only CLI (M1)** | Rust analyzer reporting touched snapshots, nodes, extents, clone conflicts, and reclaimable 64 MiB bands | 4-8 hours |
 | **Phase 3: Dry-run & CoW writer (M2)** | B-tree deletion/rebalance, OMAP, `DIR_STATS`, delta `extentref`, CAB/CIB spaceman, Fletcher-64, undo journal, `fsck_apfs` + reaper + 16 TB sparse fixture suite | 1.5-3 days |
 | **Phase 4: TM & real-copy run (M3)** | Local TM sparsebundle test (browse, restore, incremental backup, compact), then NAS btrfs reflink copy | 0.5-1.5 days (SMB I/O bound) |
+| **Unmeasured: full `fsck_apfs -n`** | Reads all 64 snapshots over SMB; needed after edits and each test deletion | Unknown. One author reports the snapshot walk on a 60-backup image "alone takes days" |
 | **Total** | **Spike -> validated run on reflink copy** | **~3-5 days** |
 
 If Phase 0 reveals APFS native encryption inside the sparsebundle, add **+2-4 days** (or pivot out of direct binary editing).
@@ -100,7 +101,8 @@ If Phase 0 reveals APFS native encryption inside the sparsebundle, add **+2-4 da
 
 ## Go / No-Go gates
 
-1. Gate 0 (after 2-4 hours): stop and re-evaluate if (a) the APFS volume is natively encrypted and VEK support isn't worth the extra scope, or (b) the 100 MiB fixture edit cannot pass both `fsck_apfs -n` and `diskutil apfs deleteSnapshot`.
+1. Gate 0 (**passed 2026-11-30** on small `asr` fixtures, see [spike/phase0](spike/phase0/README.md)): stop and re-evaluate if (a) the APFS volume is natively encrypted and VEK support isn't worth the extra scope, or (b) the 100 MiB fixture edit cannot pass both `fsck_apfs -n` and `diskutil apfs deleteSnapshot`.
 2. Gate 1 (after `docs/design.md`): reviewer approves exact struct layouts, OMAP/XID strategy, delta `extentref` algorithm, and failure matrix before any disk-writing code is written.
 3. Gate 1b (before the production writer): remove a file from a small real Time Machine backup (Backup-role volume) in a disposable guest, then browse, restore, run the next incremental backup and thin a snapshot. Gate 0 does not cover this: its fixtures are `asr` snapshots on a no-role volume.
-4. Gate 2 (after Milestone 1 read-only scan of the real reflink copy): check the reported reclaimable 64 MiB bands and clone-conflict count to confirm the actual NAS space win justifies running the writer.
+4. Gate 1c (before the production writer): time one full `fsck_apfs -n`, snapshots included, on the NAS reflink copy. Skipping snapshots (`-S`) would skip what we edit. Re-plan Phase 4 from the measured time.
+5. Gate 2 (after Milestone 1 read-only scan of the real reflink copy): check the reported reclaimable 64 MiB bands and clone-conflict count to confirm the actual NAS space win justifies running the writer.
