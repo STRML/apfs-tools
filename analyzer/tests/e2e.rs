@@ -646,6 +646,10 @@ fn alternative_paths_merge_and_refuse_ambiguity() {
             vec!["/Fixture/binary.bin", "--image-offset", "0"],
             "on plan-size",
         ),
+        (
+            vec!["--sufix", "/Fixture/binary.bin"],
+            "unknown flag --sufix",
+        ),
     ] {
         refused(&[&versions, paths.as_slice()].concat(), reason);
     }

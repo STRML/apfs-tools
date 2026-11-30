@@ -69,6 +69,7 @@ impl Options {
                 "--image-offset" => {
                     options.image_offset = Some(byte_count(arg, args.next(), plan)?)
                 }
+                flag if flag.starts_with("--") => return Err(format!("unknown flag {flag}")),
                 _ => options.paths.push(arg.clone()),
             }
         }

@@ -30,7 +30,8 @@ space estimate succeeded.
 
 Band boundaries are measured from the start of the image. A raw device hides its
 position in the image, so `plan-size` on a device needs `--image-offset BYTES`.
-Use 0 when the container fills the image. The analyzer checks
+It is added to the partition offset the analyzer finds, so use 0 for a
+whole-disk device or a container that fills the image. The analyzer checks
 whole bands intersecting the data projected to be freed, and counts how many
 would become fully free. It uses current space-manager bitmaps and projected
 file-data releases. A later transaction can consume space for replacement
