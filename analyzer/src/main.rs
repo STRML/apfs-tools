@@ -35,37 +35,73 @@ fn run(args: &[String]) -> Result<String> {
     match args {
         [cmd, image] if cmd == "info" => info(Container::open(image)?),
         [cmd, image, rest @ ..] if cmd == "versions" || cmd == "plan-size" => {
-            let mut rest = rest.to_vec();
             let plan = cmd == "plan-size";
-            let mut band_size = space::DEFAULT_BAND_SIZE;
-            if let Some(index) = rest.iter().position(|arg| arg == "--band-size") {
-                require(
-                    plan && index + 1 < rest.len(),
-                    "--band-size requires a byte count on plan-size",
-                )?;
-                band_size = rest[index + 1]
-                    .parse()
-                    .map_err(|_| "invalid band size in bytes")?;
-                rest.drain(index..index + 2);
-            }
-            let (path, suffix) = match rest.as_slice() {
-                [path] => (path, false),
-                [flag, path] if flag == "--suffix" => (path, true),
-                [path, flag] if flag == "--suffix" => (path, true),
-                _ => return Err("expected PATH or --suffix PATH".into()),
-            };
-            versions(
-                Container::open(image)?,
-                path,
-                suffix,
-                plan.then_some(band_size),
-            )
+            let options = Options::parse(rest, plan)?;
+            versions(Container::open(image)?, &options, plan)
         }
         _ => Err(
-            "usage: apfs-analyze info IMAGE | (versions|plan-size) IMAGE [--suffix] PATH [--json]"
+            "usage: apfs-analyze info IMAGE | (versions|plan-size) IMAGE [--suffix] PATH... [--json]"
                 .into(),
         ),
     }
+}
+
+struct Options {
+    paths: Vec<String>,
+    suffix: bool,
+    band_size: u64,
+    image_offset: Option<u64>,
+}
+
+impl Options {
+    fn parse(args: &[String], plan: bool) -> Result<Self> {
+        let mut options = Self {
+            paths: Vec::new(),
+            suffix: false,
+            band_size: space::DEFAULT_BAND_SIZE,
+            image_offset: None,
+        };
+        let mut args = args.iter();
+        while let Some(arg) = args.next() {
+            match arg.as_str() {
+                "--suffix" => options.suffix = true,
+                "--band-size" => options.band_size = byte_count(arg, args.next(), plan)?,
+                "--image-offset" => {
+                    options.image_offset = Some(byte_count(arg, args.next(), plan)?)
+                }
+                _ => options.paths.push(arg.clone()),
+            }
+        }
+        require(!options.paths.is_empty(), "expected at least one PATH")?;
+        Ok(options)
+    }
+
+    fn parts(&self) -> Result<Vec<Vec<&str>>> {
+        self.paths
+            .iter()
+            .map(|path| {
+                let parts: Vec<_> = path.trim_start_matches('/').split('/').collect();
+                require(
+                    (self.suffix || path.starts_with('/'))
+                        && parts.iter().all(|part| {
+                            !part.is_empty()
+                                && *part != "."
+                                && *part != ".."
+                                && !part.contains('\0')
+                        }),
+                    "expected a file path without empty, dot, or dot-dot components",
+                )?;
+                Ok(parts)
+            })
+            .collect()
+    }
+}
+
+fn byte_count(flag: &str, value: Option<&String>, plan: bool) -> Result<u64> {
+    value
+        .filter(|_| plan)
+        .and_then(|value| value.parse().ok())
+        .ok_or_else(|| format!("{flag} requires a byte count on plan-size"))
 }
 
 fn volume_info(v: &Volume) -> String {
@@ -131,18 +167,16 @@ fn find_any(
     Ok(found)
 }
 
-fn versions(mut c: Container, path: &str, suffix: bool, band_size: Option<u64>) -> Result<String> {
-    let plan = band_size.is_some();
-    let paths: Vec<Vec<&str>> = path
-        .split("::")
-        .map(|path| path.trim_start_matches('/').split('/').collect())
-        .collect();
+fn versions(mut c: Container, options: &Options, plan: bool) -> Result<String> {
+    let paths = options.parts()?;
     require(
-        (suffix || path.starts_with('/'))
-            && paths.iter().flatten().all(|part| {
-                !part.is_empty() && *part != "." && *part != ".." && !part.contains('\0')
-            }),
-        "expected a file path without empty, dot, or dot-dot components",
+        !plan || !c.disk.device || options.image_offset.is_some(),
+        "a device needs --image-offset: its byte offset from the start of the disk image",
+    )?;
+    let origin = options.image_offset.unwrap_or(0);
+    require(
+        origin < 1 << 60 && origin.is_multiple_of(BLOCK),
+        "--image-offset must be a multiple of 4096 bytes below 2^60",
     )?;
     require(
         c.volumes.len() == 1,
@@ -152,7 +186,7 @@ fn versions(mut c: Container, path: &str, suffix: bool, band_size: Option<u64>) 
     let mut files = Vec::new();
     for view in &views {
         files.push(
-            find_any(&mut c.disk, view, &paths, suffix, plan).map_err(|error| {
+            find_any(&mut c.disk, view, &paths, options.suffix, plan).map_err(|error| {
                 format!("view {} (xid {}): {error}", view.name, view.volume.xid.0)
             })?,
         );
@@ -165,9 +199,17 @@ fn versions(mut c: Container, path: &str, suffix: bool, band_size: Option<u64>) 
         .as_ref()
         .map(|refs| plan::analyze(&mut c.disk, &views, &files, refs))
         .transpose()?;
-    let bands = band_size
-        .zip(refs.as_ref())
-        .map(|(size, refs)| space::bands(&mut c.disk, &c.space, size, &refs.freed))
+    let bands = refs
+        .as_ref()
+        .map(|refs| {
+            space::bands(
+                &mut c.disk,
+                &c.space,
+                options.band_size,
+                origin,
+                &refs.freed,
+            )
+        })
         .transpose()?;
     let rows = views.iter().zip(&files).zip(&membership).enumerate().map(
         |(i, ((view, file), version))| {
@@ -196,7 +238,7 @@ fn versions(mut c: Container, path: &str, suffix: bool, band_size: Option<u64>) 
         ])
     });
     Ok(object([
-        ("path", quote(path)),
+        ("paths", array(options.paths.iter().map(|path| quote(path)))),
         ("view_count", views.len().to_string()),
         ("version_count", versions.len().to_string()),
         ("versions", array(groups)),
@@ -318,6 +360,7 @@ fn band_info(bands: &space::Bands) -> String {
     object([
         ("band_size_bytes", bands.size.to_string()),
         ("candidate_bands", bands.candidates.to_string()),
+        ("bands_partly_outside", bands.outside.to_string()),
         (
             "fully_free_candidate_bands_after_removal",
             bands.free_after.to_string(),
@@ -358,6 +401,10 @@ fn file_info(file: &fs::FileVersion) -> String {
         ("private_id", file.private.to_string()),
         ("size", file.size.to_string()),
         ("mtime_ns", file.mtime.to_string()),
+        (
+            "refusals",
+            array(file.refusals.iter().map(|reason| quote(reason))),
+        ),
         ("extent_count", file.extents.len().to_string()),
         ("physical_blocks", file.blocks().to_string()),
         (

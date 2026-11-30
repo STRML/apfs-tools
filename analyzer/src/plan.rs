@@ -310,8 +310,6 @@ fn inspect_markers(
                     neighbor_xid: next,
                     action: "following_deleted_marker_without_predecessor",
                 });
-                plan.refusals.push(format!("oid {} mapping xid {} followed by an Apple deleted marker at xid {} without an older mapping",
-                    node.oid.0, node.xid.0, next.0));
             }
         }
     }

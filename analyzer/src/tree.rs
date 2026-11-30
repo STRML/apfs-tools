@@ -158,11 +158,12 @@ pub fn mapping(disk: &mut Disk, root: PAddr, oid: Oid, xid: Xid) -> Result<Optio
         fixed: Some((16, 16)),
     };
     let search = pair_key(oid.0, xid.0);
-    let mut expected = None;
+    let mut parent: Option<(u16, Xid)> = None;
     loop {
-        let node = Node::read(disk, address, expected.is_none(), spec)?;
+        let node = Node::read(disk, address, parent.is_none(), spec)?;
         require(
-            node.oid.0 == address.0 && expected.is_none_or(|level| level == node.level),
+            node.oid.0 == address.0
+                && parent.is_none_or(|(level, xid)| node.level + 1 == level && node.xid <= xid),
             "omap node identity or level",
         )?;
         let n = node.bound(&search, pair, true)?;
@@ -172,7 +173,7 @@ pub fn mapping(disk: &mut Disk, root: PAddr, oid: Oid, xid: Xid) -> Result<Optio
         let (key, value) = node.entry(n - 1)?;
         if node.level != 0 {
             address = PAddr(u64le(value, 0));
-            expected = Some(node.level - 1);
+            parent = Some((node.level, node.xid));
             continue;
         }
         return Ok((u64le(key, 0) == oid.0).then(|| Mapping {
@@ -261,6 +262,14 @@ impl Tree {
         self.node(disk, self.root, None)
     }
 
+    fn child(self, disk: &mut Disk, parent: &Node, value: &[u8]) -> Result<Node> {
+        let bound = match self.omap {
+            Some(_) => self.xid,
+            None => parent.xid,
+        };
+        Self { xid: bound, ..self }.node(disk, Oid(u64le(value, 0)), Some(parent.level - 1))
+    }
+
     pub fn walk(
         self,
         disk: &mut Disk,
@@ -296,7 +305,7 @@ impl Tree {
                 visit(path, (key, value))?;
                 continue;
             }
-            let child = self.node(disk, Oid(u64le(value, 0)), Some(level - 1))?;
+            let child = self.child(disk, path.last().unwrap(), value)?;
             require(
                 child.count != 0 && child.entry(0)?.0 == key,
                 "B-tree child separator differs from first key",
@@ -324,7 +333,7 @@ impl Tree {
             if node.level == 0 {
                 return Ok(Some(key.to_vec()));
             }
-            node = self.node(disk, Oid(u64le(value, 0)), Some(node.level - 1))?;
+            node = self.child(disk, &node, value)?;
         }
     }
 }
@@ -395,7 +404,7 @@ impl Tree {
             let end = node.bound(first, compare, true)?;
             for i in start..end {
                 let (key, value) = node.entry(i)?;
-                let child = self.node(disk, Oid(u64le(value, 0)), Some(node.level - 1))?;
+                let child = self.child(disk, &node, value)?;
                 require(
                     child.count != 0 && child.entry(0)?.0 == key,
                     "B-tree child separator differs from first key",
@@ -436,7 +445,7 @@ impl Tree {
         }
         for i in index.saturating_sub(1)..(index + 1).min(node.count) {
             let (_, value) = node.entry(i)?;
-            let child = self.node(disk, Oid(u64le(value, 0)), Some(node.level - 1))?;
+            let child = self.child(disk, &node, value)?;
             if let Some(record) = self.successor_node(disk, child, key, compare)? {
                 return Ok(Some(record));
             }

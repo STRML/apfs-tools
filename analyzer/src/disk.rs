@@ -1,7 +1,7 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs::{File, Metadata};
-use std::os::unix::fs::FileTypeExt;
 use std::os::unix::fs::FileExt;
+use std::os::unix::fs::FileTypeExt;
 use std::rc::Rc;
 
 pub type Result<T> = std::result::Result<T, String>;
@@ -54,6 +54,7 @@ pub fn fletcher(b: &[u8]) -> u64 {
 
 pub struct Disk {
     file: File,
+    pub device: bool,
     pub offset: u64,
     pub blocks: u64,
     pub reads: u64,
@@ -66,13 +67,20 @@ pub struct Disk {
 impl Disk {
     pub fn open(path: &str) -> Result<(Self, Vec<u8>)> {
         let meta = std::fs::metadata(path).map_err(|e| format!("stat image: {e}"))?;
-        require(readable(&meta), "image must be a regular file or a raw disk device")?;
+        require(
+            readable(&meta),
+            "image must be a regular file or a raw disk device",
+        )?;
         let file = File::open(path).map_err(|e| format!("open image: {e}"))?;
         let meta = file.metadata().map_err(|e| e.to_string())?;
-        require(readable(&meta), "image must be a regular file or a raw disk device")?;
+        require(
+            readable(&meta),
+            "image must be a regular file or a raw disk device",
+        )?;
         let (offset, nx, locator_bytes) = locate(&file, length(&meta))?;
         let disk = Self {
             file,
+            device: !meta.is_file(),
             offset,
             blocks: u64le(&nx, 40),
             reads: 0,
@@ -165,12 +173,16 @@ fn locate(file: &File, length: u64) -> Result<(u64, Vec<u8>, u64)> {
         return Ok((0, nx, bytes_read));
     }
     for sector in [512, 4096] {
+        let mut found = None;
         for (offset, limit) in gpt_partitions(file, length, sector, &mut bytes_read)? {
-            if offset < scan {
-                if let Some(nx) = locator_at(file, offset, limit, &mut bytes_read, true)? {
-                    return Ok((offset, nx, bytes_read));
-                }
-            }
+            let Some(nx) = locator_at(file, offset, limit, &mut bytes_read, true)? else {
+                continue;
+            };
+            require(found.is_none(), "more than one APFS partition")?;
+            found = Some((offset, nx));
+        }
+        if let Some((offset, nx)) = found {
+            return Ok((offset, nx, bytes_read));
         }
     }
     let mut buf = vec![0; CHUNK as usize];
@@ -202,10 +214,7 @@ fn locator_at(
     if offset > limit || limit - offset < BLOCK {
         return Ok(None);
     }
-    let mut header = vec![0; BLOCK as usize];
-    file.read_exact_at(&mut header, offset)
-        .map_err(|e| e.to_string())?;
-    *bytes_read += BLOCK;
+    let header = probe(file, offset, BLOCK, bytes_read)?;
     if &header[32..36] != b"NXSB" || u32le(&header, 24) != 0x80000001 || u64le(&header, 8) != 1 {
         return Ok(None);
     }
@@ -226,6 +235,22 @@ fn locator_at(
     Ok(Some(header))
 }
 
+fn probe(file: &File, at: u64, size: u64, bytes_read: &mut u64) -> Result<Vec<u8>> {
+    let start = at / BLOCK * BLOCK;
+    let wanted = (at - start + size) as usize;
+    let mut data = vec![0; wanted.next_multiple_of(BLOCK as usize)];
+    let mut filled = 0;
+    while filled < wanted {
+        let count = file
+            .read_at(&mut data[filled..], start + filled as u64)
+            .map_err(|e| format!("read image at byte {}: {e}", start + filled as u64))?;
+        require(count > 0, "image ends inside a header")?;
+        filled += count;
+    }
+    *bytes_read += size;
+    Ok(data[(at - start) as usize..wanted].to_vec())
+}
+
 fn gpt_partitions(
     file: &File,
     length: u64,
@@ -239,10 +264,7 @@ fn gpt_partitions(
     if length < sector * 2 {
         return Ok(Vec::new());
     }
-    let mut header = vec![0; sector as usize];
-    file.read_exact_at(&mut header, sector)
-        .map_err(|e| e.to_string())?;
-    *bytes_read += sector;
+    let header = probe(file, sector, sector, bytes_read)?;
     if &header[..8] != b"EFI PART" {
         return Ok(Vec::new());
     }
@@ -259,10 +281,7 @@ fn gpt_partitions(
     {
         return Ok(Vec::new());
     }
-    let mut table = vec![0; size as usize];
-    file.read_exact_at(&mut table, table_at)
-        .map_err(|e| e.to_string())?;
-    *bytes_read += size;
+    let table = probe(file, table_at, size, bytes_read)?;
     let mut result = Vec::new();
     for entry in table
         .chunks_exact(width as usize)

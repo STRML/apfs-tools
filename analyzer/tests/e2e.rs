@@ -1,21 +1,11 @@
 use std::path::Path;
 use std::process::Command;
 
-const FIXTURE_ROOT: &str = "/private/tmp/claude-501/-Users-samuelreed-git-oss-apfs-snapshot-prune/09451f09-d133-4a4c-9148-5768171a9042/scratchpad";
-
-fn fixture(path: &str) -> Option<String> {
-    let full = format!("{FIXTURE_ROOT}/{path}");
-    match std::fs::metadata(&full) {
-        Ok(meta) => {
-            assert!(meta.is_file(), "fixture is not a regular file: {full}");
-            Some(full)
-        }
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            eprintln!("SKIP: fixture missing: {full}");
-            None
-        }
-        Err(error) => panic!("stat fixture {full}: {error}"),
-    }
+fn fixture(path: &str) -> String {
+    let root = std::env::var("APFS_FIXTURES").expect("set APFS_FIXTURES, see README.md");
+    let full = format!("{root}/{path}");
+    assert!(Path::new(&full).is_file(), "fixture missing: {full}");
+    full
 }
 
 fn run(args: &[&str]) -> String {
@@ -34,9 +24,7 @@ fn run(args: &[&str]) -> String {
 
 #[test]
 fn time_machine_plan_matches_phase0_oracle() {
-    let Some(image) = fixture("tm/base.raw") else {
-        return;
-    };
+    let image = fixture("tm/base.raw");
     let result = run(&[
         "plan-size",
         &image,
@@ -58,9 +46,7 @@ fn small_images_report_valid_json_for_info_and_versions() {
         "matrix/apfs.after__noop.raw",
         "matrix/apfsx.after__noop.raw",
     ] {
-        let Some(image) = fixture(relative) else {
-            continue;
-        };
+        let image = fixture(relative);
         let info = run(&["info", &image]);
         assert!(info.contains("\"container\":"), "{info}");
         let versions = run(&["versions", &image, "/Fixture/binary.bin"]);
@@ -75,9 +61,7 @@ fn selects_checkpoint_and_reports_volume_flags() {
         ("matrix/apfsx.after__noop.raw", 17, 0, true),
         ("tm/base.raw", 134, 384, true),
     ] {
-        let Some(image) = fixture(relative) else {
-            continue;
-        };
+        let image = fixture(relative);
         let result = run(&["info", &image]);
         assert!(result.contains(&format!("\"xid\":{xid},")), "{result}");
         assert!(result.contains(&format!("\"role\":{role},")), "{result}");
@@ -91,12 +75,8 @@ fn selects_checkpoint_and_reports_volume_flags() {
 
 #[test]
 fn directory_lookup_respects_volume_case_policy() {
-    let Some(folded) = fixture("matrix/apfs.after__noop.raw") else {
-        return;
-    };
-    let Some(sensitive) = fixture("matrix/apfsx.after__noop.raw") else {
-        return;
-    };
+    let folded = fixture("matrix/apfs.after__noop.raw");
+    let sensitive = fixture("matrix/apfsx.after__noop.raw");
     let config = run(&["versions", &folded, "/fIXTURE/BINARY.BIN"]);
     assert!(config.contains("\"physical_blocks\":"), "{config}");
     let exact = run(&["versions", &sensitive, "/Fixture/binary.bin"]);
@@ -113,9 +93,7 @@ fn directory_lookup_respects_volume_case_policy() {
 
 #[test]
 fn time_machine_versions_include_snapshot_and_live_paths() {
-    let Some(image) = fixture("tm/base.raw") else {
-        return;
-    };
+    let image = fixture("tm/base.raw");
     let versions = run(&[
         "versions",
         &image,
@@ -146,7 +124,7 @@ fn extentref_inventory_matches_phase0_evidence() {
             vec![115, 16, 2],
         ),
     ] {
-        let Some(image) = fixture(path) else { continue };
+        let image = fixture(path);
         let flags = if path.starts_with("tm/") {
             vec!["--suffix"]
         } else {
@@ -173,9 +151,7 @@ fn extentref_inventory_matches_phase0_evidence() {
 
 #[test]
 fn time_machine_plan_closes_over_live_metadata() {
-    let Some(image) = fixture("tm/base.raw") else {
-        return;
-    };
+    let image = fixture("tm/base.raw");
     let plan = run(&[
         "plan-size",
         &image,
@@ -205,14 +181,12 @@ fn time_machine_plan_closes_over_live_metadata() {
     let (_, reads) = plan.split_once("\"blocks_read\":").unwrap();
     let reads: u64 = reads.split(',').next().unwrap().parse().unwrap();
     assert!(reads < 2000, "{reads} metadata block reads");
-    assert!(plan.contains("\"admitted\":false"), "{plan}");
+    assert!(plan.contains("\"admitted\":true,\"refusals\":[]"), "{plan}");
 }
 
 #[test]
 fn band_size_changes_projected_band_reclamation() {
-    let Some(image) = fixture("tm/base.raw") else {
-        return;
-    };
+    let image = fixture("tm/base.raw");
     let path = "Data/Users/admin/Data/vm/vm.hds";
     let default = run(&["plan-size", &image, "--suffix", path]);
     assert!(
@@ -307,8 +281,13 @@ impl IntoBytes<8> for u64 {
 }
 
 fn refusal(image: &str, reason: &str) {
+    refused(&["info", image], reason);
+}
+
+fn refused(args: &[&str], reason: &str) {
     let output = Command::new(env!("CARGO_BIN_EXE_apfs-analyze"))
-        .args(["info", image, "--json"])
+        .args(args)
+        .arg("--json")
         .output()
         .unwrap();
     assert!(!output.status.success());
@@ -319,9 +298,7 @@ fn refusal(image: &str, reason: &str) {
 
 #[test]
 fn whole_disk_checkpoint_and_named_refusals() {
-    let Some(image) = fixture("matrix/apfs.after__noop.raw") else {
-        return;
-    };
+    let image = fixture("matrix/apfs.after__noop.raw");
     let scratch = Scratch::whole_container(&image);
     let info = run(&["info", scratch.name()]);
     assert!(
@@ -343,9 +320,7 @@ fn whole_disk_checkpoint_and_named_refusals() {
 
 #[test]
 fn multi_block_space_manager_uses_cab_to_find_bitmap() {
-    let Some(image) = fixture("matrix/apfs.after__noop.raw") else {
-        return;
-    };
+    let image = fixture("matrix/apfs.after__noop.raw");
     let scratch = Scratch::whole_container(&image);
     let baseline = run(&[
         "plan-size",
@@ -517,16 +492,30 @@ fn four_level_omap(scratch: &Scratch, header: &mut [u8]) {
         patch(&mut node, if root { 4048 } else { 4088 }, at + 1);
         scratch.write(at, &mut node);
     }
-    patch(header, 36, 0u32);
+    patch(header, 36, 65u32);
+    patch(header, 44, 0x40000002u32);
     patch(header, 48, 29100u64);
-    patch(header, 56, 0u64);
+    patch(header, 56, omap_snapshots(scratch, 101..=165));
+}
+
+fn omap_snapshots(scratch: &Scratch, xids: std::ops::RangeInclusive<u64>) -> u64 {
+    let count = xids.clone().count();
+    let mut node = tree_header(29200, 0, 19, true, true, count);
+    node[42..44].copy_from_slice(&(4 * count as u16).to_le_bytes());
+    let keys = 56 + 4 * count;
+    for (i, xid) in xids.enumerate() {
+        patch(&mut node, keys + 8 * i, xid);
+        let toc = 56 + 4 * i;
+        node[toc..toc + 2].copy_from_slice(&(8 * i as u16).to_le_bytes());
+        node[toc + 2..toc + 4].copy_from_slice(&(16 * (i as u16 + 1)).to_le_bytes());
+    }
+    scratch.write(29200, &mut node);
+    29200
 }
 
 #[test]
 fn traverses_65_snapshots_through_a_four_level_omap() {
-    let Some(image) = fixture("matrix/apfs.after__noop.raw") else {
-        return;
-    };
+    let image = fixture("matrix/apfs.after__noop.raw");
     let scratch = Scratch::whole_container(&image);
     for address in [3, 4, 75, 76, 77, 78] {
         let mut block = scratch.read(address);
@@ -549,13 +538,21 @@ fn traverses_65_snapshots_through_a_four_level_omap() {
         "{result}"
     );
     assert_eq!(result.matches("\"physical_blocks\":33").count(), 66);
+
+    omap_snapshots(&scratch, 102..=166);
+    let versions = ["versions", scratch.name(), "/Fixture/binary.bin"];
+    refused(&versions, "omap snapshots disagree");
+    omap_snapshots(&scratch, 101..=165);
+    let mut parent = scratch.read(29102);
+    let leaf_xid = number(&scratch.read(29103), 16);
+    patch(&mut parent, 16, leaf_xid - 1);
+    scratch.write(29102, &mut parent);
+    refused(&versions, "omap node identity or level");
 }
 
 #[test]
 fn plan_names_inode_refusals() {
-    let Some(image) = fixture("matrix/apfs.after__noop.raw") else {
-        return;
-    };
+    let image = fixture("matrix/apfs.after__noop.raw");
     let scratch = Scratch::whole_container(&image);
     for (address, at) in [(17023, 2539), (17112, 2712), (17142, 2712)] {
         let mut block = scratch.read(address);
@@ -576,4 +573,177 @@ fn plan_names_inode_refusals() {
         assert!(plan.contains(&format!("inode 23): {reason}")), "{plan}");
     }
     assert!(plan.contains("\"admitted\":false"), "{plan}");
+}
+
+fn extentref_roots(scratch: &Scratch) -> Vec<u64> {
+    (0..32758u64)
+        .filter(|block| {
+            let data = scratch.read(*block);
+            data[24..28] == 0x40000002u32.to_le_bytes() && data[28..32] == 15u32.to_le_bytes()
+        })
+        .collect()
+}
+
+#[test]
+fn snapshot_extentref_tree_may_be_newer_than_its_snapshot() {
+    let image = fixture("matrix/apfs.after__noop.raw");
+    let path = "/Fixture/binary.bin";
+    for (xid, accepted) in [(18u64, true), (19, false)] {
+        let scratch = Scratch::whole_container(&image);
+        let before = run(&["plan-size", scratch.name(), path]);
+        let live_root = number(&scratch.read(17148), 144);
+        let roots = extentref_roots(&scratch);
+        assert!(roots.contains(&live_root) && roots.len() > 1, "{roots:?}");
+        for root in roots.into_iter().filter(|root| *root != live_root) {
+            let mut block = scratch.read(root);
+            patch(&mut block, 16, xid);
+            scratch.write(root, &mut block);
+        }
+        if accepted {
+            assert_eq!(run(&["plan-size", scratch.name(), path]), before);
+            continue;
+        }
+        let output = Command::new(env!("CARGO_BIN_EXE_apfs-analyze"))
+            .args(["plan-size", scratch.name(), path, "--json"])
+            .output()
+            .unwrap();
+        assert!(!output.status.success());
+        assert!(String::from_utf8_lossy(&output.stdout).contains("extentrefs for view"));
+    }
+}
+
+#[test]
+fn alternative_paths_merge_and_refuse_ambiguity() {
+    let image = fixture("matrix/apfs.after__noop.raw");
+    let views = |paths: &[&str]| {
+        let result = run(&[&["versions", image.as_str()], paths].concat());
+        let start = result.find("\"view_count\"").unwrap();
+        let end = result.find("\"blocks_read\"").unwrap();
+        result[start..end].to_string()
+    };
+    let plain = views(&["/Fixture/binary.bin"]);
+    assert_eq!(
+        views(&["/Missing/binary.bin", "/Fixture/binary.bin"]),
+        plain
+    );
+    assert_eq!(
+        views(&["/Fixture/binary.bin", "/Missing/binary.bin"]),
+        plain
+    );
+    let versions = ["versions", image.as_str()];
+    for (paths, reason) in [
+        (
+            vec!["/Fixture/binary.bin"; 2],
+            "more than one alternative path",
+        ),
+        (vec!["/Missing::/Fixture/binary.bin"], "no match"),
+        (
+            vec!["/Fixture/binary.bin", "Fixture/x"],
+            "expected a file path",
+        ),
+        (vec![], "expected at least one PATH"),
+        (
+            vec!["/Fixture/binary.bin", "--image-offset", "0"],
+            "on plan-size",
+        ),
+    ] {
+        refused(&[&versions, paths.as_slice()].concat(), reason);
+    }
+}
+
+#[test]
+fn versions_name_why_a_directory_is_not_a_target() {
+    let image = fixture("matrix/apfs.after__noop.raw");
+    let result = run(&["versions", &image, "/Fixture"]);
+    assert!(
+        result.contains("\"refusals\":[\"target is not a regular file\"]"),
+        "{result}"
+    );
+}
+
+#[test]
+fn image_offset_moves_band_boundaries() {
+    let image = fixture("tm/base.raw");
+    let bands = |offset: &str| {
+        let result = run(&[
+            "plan-size",
+            &image,
+            "--suffix",
+            "Data/Users/admin/Data/vm/vm.hds",
+            "--band-size",
+            "5242880",
+            "--image-offset",
+            offset,
+        ]);
+        let start = result.find("\"bands\":").unwrap();
+        result[start..start + 160].to_string()
+    };
+    assert_eq!(bands("0"), bands("5242880"));
+    assert_ne!(bands("0"), bands("2097152"));
+}
+
+#[test]
+fn character_devices_without_a_container_are_refused() {
+    for (device, reason) in [
+        ("/dev/null", "image ends inside a header"),
+        ("/dev/zero", "no valid APFS NXSB"),
+    ] {
+        let output = Command::new(env!("CARGO_BIN_EXE_apfs-analyze"))
+            .args(["info", device, "--json"])
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(2), "{device}");
+        assert!(
+            String::from_utf8_lossy(&output.stdout).contains(reason),
+            "{device}"
+        );
+    }
+}
+
+#[test]
+fn freed_block_already_free_in_bitmap_is_refused() {
+    let image = fixture("matrix/apfs.after__noop.raw");
+    let scratch = Scratch::whole_container(&image);
+    let args = [
+        "plan-size",
+        scratch.name(),
+        "/Fixture/clone.bin",
+        "--band-size",
+        "4096",
+    ];
+    let plan = run(&args);
+    let (_, rest) = plan.split_once("\"physical_block\":").unwrap();
+    let block: usize = rest.split(',').next().unwrap().parse().unwrap();
+
+    let space = scratch.read(75);
+    let addresses = u32::from_le_bytes(space[80..84].try_into().unwrap()) as usize;
+    let cib_at = number(&space, addresses);
+    let mut cib = scratch.read(cib_at);
+    let free = u32::from_le_bytes(cib[60..64].try_into().unwrap());
+    patch(&mut cib, 60, free + 1);
+    let bitmap_at = number(&cib, 64);
+    let mut bitmap = scratch.read(bitmap_at);
+    assert_ne!(bitmap[block / 8] & (1 << (block % 8)), 0);
+    bitmap[block / 8] &= !(1 << (block % 8));
+    scratch.write(cib_at, &mut cib);
+    use std::os::unix::fs::FileExt;
+    scratch
+        .file
+        .write_all_at(&bitmap, bitmap_at * 4096)
+        .unwrap();
+    refused(&args, "referenced file block is free");
+}
+
+#[test]
+fn two_apfs_partitions_are_refused() {
+    let image = fixture("matrix/apfs.after__noop.raw");
+    let copy = format!("{}.two", Scratch::whole_container(&image).name());
+    let mut bytes = std::fs::read(&image).unwrap();
+    assert_eq!(&bytes[512..520], b"EFI PART");
+    let table = number(&bytes, 512 + 72) as usize * 512;
+    let first = bytes[table..table + 128].to_vec();
+    bytes[table + 128..table + 256].copy_from_slice(&first);
+    std::fs::write(&copy, bytes).unwrap();
+    refusal(&copy, "more than one APFS partition");
+    std::fs::remove_file(copy).unwrap();
 }

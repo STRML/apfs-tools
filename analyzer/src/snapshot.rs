@@ -2,7 +2,7 @@ use crate::container::Volume;
 use crate::disk::*;
 use crate::fs::{name_bytes, View};
 use crate::tree::*;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 struct Snapshot {
     name: String,
@@ -104,11 +104,12 @@ pub fn hex(bytes: &[u8]) -> String {
     result
 }
 
-fn check_omap_snapshots(disk: &mut Disk, header: &[u8], xid: Xid) -> Result<()> {
+fn omap_snapshots(disk: &mut Disk, header: &[u8], xid: Xid) -> Result<BTreeSet<Xid>> {
     let root = Oid(u64le(header, 56));
     let count = u64::from(u32le(header, 36));
     if root.0 == 0 {
-        return require(count == 0, "missing omap snapshot tree");
+        require(count == 0, "missing omap snapshot tree")?;
+        return Ok(BTreeSet::new());
     }
     require(
         u32le(header, 44) == 0x40000002,
@@ -124,9 +125,9 @@ fn check_omap_snapshots(disk: &mut Disk, header: &[u8], xid: Xid) -> Result<()> 
             fixed: Some((8, 16)),
         },
     };
-    let mut seen = 0;
+    let mut seen = BTreeSet::new();
     tree.walk(disk, None, |_, (key, value)| {
-        seen += 1;
+        seen.insert(Xid(u64le(key, 0)));
         let flags = u32le(value, 0);
         if flags != 0 {
             return Err(format!(
@@ -139,15 +140,21 @@ fn check_omap_snapshots(disk: &mut Disk, header: &[u8], xid: Xid) -> Result<()> 
             "invalid omap snapshot xid",
         )
     })?;
-    require(seen == count, "omap snapshot inventory count")
+    require(seen.len() as u64 == count, "omap snapshot inventory count")?;
+    Ok(seen)
 }
 
 pub fn views(disk: &mut Disk, mut volume: Volume) -> Result<Vec<View>> {
     let header = omap_header(disk, PAddr(u64le(&volume.data, 128)))?;
     volume.omap = PAddr(u64le(&header, 48));
-    check_omap_snapshots(disk, &header, volume.xid)?;
+    let mapped = omap_snapshots(disk, &header, volume.xid)?;
+    let snapshots = metadata(disk, &volume)?;
+    require(
+        snapshots.keys().eq(&mapped),
+        "omap snapshots disagree with snapshot metadata",
+    )?;
     let mut result = Vec::new();
-    for (xid, snapshot) in metadata(disk, &volume)? {
+    for (xid, snapshot) in snapshots {
         let data = disk.object(snapshot.superblock, 13)?;
         require(
             u32le(&data, 24) == 0x4000000d

@@ -7,6 +7,7 @@ standard library.
 ```sh
 apfs-analyze info IMAGE --json
 apfs-analyze versions IMAGE /absolute/path --json
+apfs-analyze versions IMAGE --suffix Data/vm.hds 'Macintosh HD - Data/vm.hds' --json
 apfs-analyze plan-size IMAGE --suffix Data/Users/admin/Data/vm/vm.hds --json
 apfs-analyze plan-size IMAGE /absolute/path --band-size 67108864 --json
 ```
@@ -16,6 +17,10 @@ apfs-analyze plan-size IMAGE /absolute/path --band-size 67108864 --json
 A version groups views with matching inode, private stream ID, size, mtime and
 extents. Physical block addresses are relative to the APFS container.
 
+Give more than one PATH when the file moved between backups. A view that holds
+two of the paths is refused. An image with more than one APFS partition is also
+refused.
+
 `plan-size` estimates removal from the snapshots. Live keeps its file and can
 join the metadata rewrite plan through sharing. `freed_now_bytes` counts file
 data whose final reference would disappear. `held_by_live_bytes` counts
@@ -23,11 +28,22 @@ otherwise reclaimable snapshot data that live still references.
 `admitted: false` means the plan contains a refusal, even if the read and the
 space estimate succeeded.
 
-Band boundaries are measured from the start of the image. The analyzer checks
+Band boundaries are measured from the start of the image. A raw device hides its
+position in the image, so `plan-size` on a device needs `--image-offset BYTES`.
+Use 0 when the container fills the image. The analyzer checks
 whole bands intersecting the data projected to be freed, and counts how many
 would become fully free. It uses current space-manager bitmaps and projected
 file-data releases. A later transaction can consume space for replacement
 metadata, and sparsebundle compaction has its own requirements.
+
+The tests read the Phase 0 images and fail when one is missing:
+
+```sh
+APFS_FIXTURES=/path/to/fixtures cargo test
+```
+
+`APFS_FIXTURES` holds `matrix/` and `tm/`. The images come from
+`spike/phase0/`.
 
 The layouts draw on the Apple File System Reference as cited by go-apfs-v3
 (checkpoint structures pp. 26–27 and 40–42, physical extent references p. 103)

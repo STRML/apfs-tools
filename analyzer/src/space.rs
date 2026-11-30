@@ -7,6 +7,7 @@ pub const DEFAULT_BAND_SIZE: u64 = 64 * 1024 * 1024;
 pub struct Bands {
     pub size: u64,
     pub candidates: u64,
+    pub outside: u64,
     pub free_after: u64,
     pub newly_free: u64,
 }
@@ -161,27 +162,42 @@ impl Bitmap {
     }
 
     fn busy(&self, range: Blocks) -> bool {
-        let Some(raw) = &self.raw else {
-            return false;
-        };
+        self.raw
+            .as_ref()
+            .is_some_and(|raw| self.any(range, |word| u64le(raw, word * 8)))
+    }
+
+    fn any_free(&self, range: Blocks) -> bool {
+        self.raw
+            .as_ref()
+            .is_none_or(|raw| self.any(range, |word| !u64le(raw, word * 8)))
+    }
+
+    fn any(&self, range: Blocks, bits: impl Fn(usize) -> u64) -> bool {
         let start = range.start - self.chunk.start;
         let end = range.end - self.chunk.start;
         (start / 64..end.div_ceil(64)).any(|word| {
             let shift = start.saturating_sub(word * 64);
             let width = (end - word * 64).min(64);
             let mask = (u64::MAX << shift) & (u64::MAX >> (64 - width));
-            u64le(raw, word as usize * 8) & mask != 0
+            bits(word as usize) & mask != 0
         })
     }
 }
 
-pub fn bands(disk: &mut Disk, bytes: &[u8], size: u64, released: &[Blocks]) -> Result<Bands> {
+pub fn bands(
+    disk: &mut Disk,
+    bytes: &[u8],
+    size: u64,
+    origin: u64,
+    released: &[Blocks],
+) -> Result<Bands> {
     require(
         size > 0 && size.is_multiple_of(BLOCK),
         "band size must be a positive multiple of 4096 bytes",
     )?;
     let space = Space::read(bytes, disk.blocks)?;
-    let offset = disk.offset;
+    let offset = disk.offset + origin;
     let container_end = offset + disk.blocks * BLOCK;
     let candidates = union(
         released
@@ -194,6 +210,7 @@ pub fn bands(disk: &mut Disk, bytes: &[u8], size: u64, released: &[Blocks]) -> R
     let mut report = Bands {
         size,
         candidates: 0,
+        outside: 0,
         free_after: 0,
         newly_free: 0,
     };
@@ -204,6 +221,7 @@ pub fn bands(disk: &mut Disk, bytes: &[u8], size: u64, released: &[Blocks]) -> R
             continue;
         };
         if start < offset || end > container_end {
+            report.outside += 1;
             continue;
         }
         report.candidates += 1;
@@ -247,6 +265,10 @@ fn band_state(
                 }
                 allocated = true;
             }
+            require(
+                !releasing || !map.any_free(position..end),
+                "referenced file block is free in the space manager bitmap",
+            )?;
             position = end;
             if released.get(index).is_some_and(|r| r.end == position) {
                 index += 1;

@@ -20,7 +20,7 @@ pub struct ViewReferences {
     pub shared: Vec<Blocks>,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 struct Change {
     start: u64,
     end: u64,
@@ -102,7 +102,7 @@ fn changes(
                 "invalid physical extent range",
             )?;
             let end = start + length;
-            if end <= target.start || result.contains_key(&start) {
+            if end <= target.start {
                 return Ok(());
             }
             let count = i64::from(u32le(val, 16) as i32);
@@ -116,17 +116,17 @@ fn changes(
                 ))
                 }
             };
-            result.insert(
+            let change = Change {
                 start,
-                Change {
-                    start,
-                    end,
-                    count,
-                    new,
-                    owner,
-                },
-            );
-            Ok(())
+                end,
+                count,
+                new,
+                owner,
+            };
+            require(
+                result.insert(start, change).is_none_or(|old| old == change),
+                "conflicting physical extent records at one address",
+            )
         })?;
     }
     let mut end = 0;
@@ -164,7 +164,11 @@ pub fn analyze(
         .map(|file| file_ranges(file.as_ref()))
         .collect();
     let targets = union(ranges.iter().flatten().cloned().collect());
-    let newest = views.iter().map(|view| view.volume.xid).max().unwrap_or(Xid(0));
+    let newest = views
+        .iter()
+        .map(|view| view.volume.xid)
+        .max()
+        .unwrap_or(Xid(0));
     let inventory = views
         .iter()
         .map(|view| {
