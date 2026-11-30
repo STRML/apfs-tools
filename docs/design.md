@@ -1,0 +1,186 @@
+# Design: remove one file from APFS Time Machine snapshots
+
+**Status: draft. Approve the read-only analyzer (milestones 1 and 2) only.** The writer sections list open items that block writer approval.
+
+The edit works on small images (see [spike/phase0](../spike/phase0/README.md)). It has not been tried at 16 TB, with 64 backups, or on a network sparsebundle. The spike's commit path issues plain writes with no flush, so nothing here proves crash safety.
+
+Each claim carries one of these marks:
+
+- **[V]** verified in Phase 0 on macOS 27.2
+- **[E]** read from an Apple-written image; the output is in [spike/phase0/evidence.txt](../spike/phase0/evidence.txt)
+- **[A]** assumed; a test listed below must confirm it before code relies on it
+
+## Decisions for the owner
+
+| # | Decision | Recommendation |
+|---|---|---|
+| 1 | Approve milestones 1 and 2, which write nothing | Yes |
+| 2 | Leave `backup_manifest.plist` and snapshot xattrs stale | Yes. Phase 0 left them stale, and `tmutil` listed, restored and backed up without error **[V]** |
+| 3 | Require the file to be removed from the live volume too | Yes for V1. Without it the newest version stays allocated **[V]**. Removing it passes the full cycle, including the fill test **[V]** |
+| 4 | License | MIT, because the delta algorithm comes from go-apfs-v3 (MIT). Copy nothing from apfs-explorer (GPL-3.0) or apfs-rescue (GPL-2.0) |
+
+## Target
+
+| Property | Value | Evidence |
+|---|---|---|
+| Container | 16.0 TB, 6.0 TB used, whole image disk, no partition map | `diskutil apfs list`, 2026-11-30 |
+| Volume | Role Backup, case-sensitive, not sealed, `FileVault: No` | same |
+| Superblock flag `APFS_FS_UNENCRYPTED` | not read yet **[A]** | analyzer confirms |
+| Target file | 31 versions across 57 of 64 backups, 532.5 GiB | [DESIGN-PROMPT.md](../DESIGN-PROMPT.md) |
+
+## On-disk model
+
+| Structure | What the design relies on | Mark |
+|---|---|---|
+| Object map (omap) | A view at xid `x` resolves an OID to its entry with the largest `ok_xid <= x` | **[V]** edited images resolve this way in the kernel |
+| `o_xid` | Equals `ok_xid` for every mapping: 382 of 382 on the Time Machine image, 22 of 22 on the `asr` image. `fsck_apfs` rejects a later value: `invalid o_xid (0x13, expected 0x10)` | **[E]** **[V]** |
+| Deleted marker | Flag `0x1` and `ov_size` 4096 in 9 of 9 markers. `ov_paddr` is nonzero in all 9 and matches the previous version's address in none, so it is stale | **[E]** |
+| Our marker | `ov_size` 0 is rejected with `invalid ov_size (0)`, seen in the first guest run. `ov_size` 4096 with `ov_paddr` 0 is accepted | **[V]** |
+| Frozen superblock | Physical object named by `sblock_oid` in `j_snap_metadata_val_t` (offset 8). The extentref tree is named by the same record at offset 0. In the frozen superblock, offsets 144 (extentref) and 152 (snapshot metadata) are 0 in 6 of 6 | **[E]** |
+| Frozen `apfs_fs_alloc_count` | Phase 0 left it unchanged in snapshots | **[V]** accepted |
+| Extentref tree | A per-snapshot delta: `NEW` records and `UPDATE` counts. The first snapshot has 820 records, later ones 60, 15 and 16 | **[E]** |
+| `UPDATE` owner | Must be `INVALID` (all ones), per go-apfs-v3's comment | **[A]** |
+| Node sharing | 286 to 305 of about 310 nodes per view are shared with another view | **[E]** |
+| Directory statistics | No `DIR_STATS` records or `MAINTAIN_DIR_STATS` inodes on the Time Machine fixture. Unknown on the target | **[E]** fixture, **[A]** target |
+| Snapshot COW exemption | Inode flag `0x400000` appears on at least 18 inodes that share one parent, likely Spotlight's store, and not on `vm.hds` (`0x8040`, `0x8440`). Exempt data may be written in place, so refuse an exempt target | **[E]** |
+| `WAS_EVER_CLONED` | Flag `0x400` is set on two of the three `vm.hds` inodes, and the ownership check passed when all three were removed. Judge sharing by reference counts, not flags | **[E]** |
+| Reaper | `nx_reaper_oid` is 1025 on idle images, so a nonzero value does not mean a job is running. Read the reaper's list | **[E]** |
+
+## Two invariants Phase 0 found
+
+Both defects below passed `fsck_apfs -n` immediately after the edit. They appeared only after a later kernel operation.
+
+1. **Mark every fresh OID as deleted at the next view.** Without the marker, `deleteSnapshot` leaves orphan omap mappings **[V]**.
+2. **Move every view off a replaced node in one transaction, live included.** A view left behind makes the kernel keep the old version for a snapshot that no longer uses it. The next backup then orphans it **[V]**.
+
+```text
+          before                           after
+S_k  ──┐                          S_k  ──▶ fresh OID, o_xid = x_k
+       ├──▶ node N (oid, x)                (deleted marker at next view)
+live ──┘                          live ──▶ same OID, o_xid = new transaction
+                                  N's mapping dropped, block queued for release
+```
+
+## Algorithm
+
+All steps run in one new transaction, `x_new`, on a copy. Nothing the previous checkpoint references is overwritten.
+
+1. **Admit.** Refuse the image unless every gate in the failure matrix passes.
+2. **Find.** For each snapshot and live, resolve the path to its inode, private stream ID, and file extents. Refuse hard links, shared streams, stream-backed xattrs, compressed files, and any clone-shared extent.
+3. **Plan the tree edits.** In each affected view, delete the inode, directory entry, xattr, dstream and extent records. Decrement the parent's `nchildren` and the frozen `apfs_num_files`. Rebalance when a node underflows. If the target uses `DIR_STATS`, update every ancestor.
+4. **Close over sharing.** For each node to be replaced, including one merged away by rebalancing, find the views that use its block. Resolve its OID at each view's xid, then confirm reachability by walking that view from its root along the node's first key. An OID that resolves to the same block but is not reached is a stale mapping; report it and stop. Rewrite the path in every view that does reach it. Repeat until nothing changes.
+5. **Write snapshot paths.** Give each rewritten node a fresh OID with `o_xid = ok_xid = x_k`, add its deleted marker at the next view, and write a new frozen superblock at the same `o_xid` with the new root OID. Live keeps its OIDs and uses `o_xid = x_new`.
+6. **Drop replaced mappings.** Remove an omap entry that no view uses. If an older entry for that OID would become visible, replace the entry with a deleted marker. If Apple's deleted marker follows the dropped entry and nothing precedes it, stop: the spike never covered that marker and no test shows it is tolerated. **Blocks writer approval.**
+7. **Rebase extentrefs.** For each target range, compute the per-view count before and after, then re-encode that range's delta from the first affected snapshot through live. Splitting a record keeps the original owner boundaries. The spike re-derives whole trees instead, so this step is new code and its oracle is the spike.
+8. **Queue freed blocks.** Add freed data and metadata to the main free queue at `x_new`. Their bitmap bits stay set, so nothing can reuse them while the previous checkpoint needs them. Refuse before writing if the queue, the internal pool, or the checkpoint ring cannot hold the result.
+9. **Allocate and update the space manager.** Allocate new blocks only from bits that are clear in the current bitmaps and not protected by any checkpoint. Update CABs, CIBs, bitmaps, the internal pool bitmap and its ring, and both free-queue trees. Every changed block is a copy.
+10. **Update the owners, bottom up.** Snapshot metadata tree, volume omap tree and `omap_phys_t`, live volume superblock, container omap entry and `omap_phys_t`. In the live superblock set root, extentref, snapshot metadata, modification time, and the counters at 88, 184, 224 and 232. Raise `nx_next_oid` and `nx_next_xid`.
+11. **Commit in this order, with a device flush after each line.** Skip no flush: a reordered write can put a superblock on disk ahead of its data.
+    1. New tree, map, bitmap and data blocks.
+    2. Checkpoint data (space manager, free queues, reaper) and checkpoint maps.
+    3. The new superblock in the descriptor ring.
+    4. The copy in block 0.
+
+    The spike writes these lines in the same order but never flushes, and nothing shows that a flush crosses `hdiutil` and SMB. **Blocks writer approval** until crash tests pass.
+
+### What differs from the spike
+
+The spike loads every tree into memory, which go-apfs-v3 caps at 16,000 nodes a tree and 64 MiB of bitmap.
+
+| Spike | Production |
+|---|---|
+| Loads every view's whole tree | Reads only root-to-leaf paths |
+| Finds sharing by comparing all node addresses | Looks up each replaced OID in each view: replaced nodes times 65 |
+| Re-derives every extentref record | Rewrites only records that overlap target ranges |
+| Accepts up to 2 TiB, no CABs | 16 TB, CABs, multi-block space manager |
+| Uses go-apfs-v3's checker | Own checker. go-apfs-v3's rejects a post-backup live volume, edited or not: `inode directory-reference count` |
+
+The path-only result must match the spike's whole-tree result on every small fixture. That differential test is the main protection against an error in step 4 or 7.
+
+### How this compares with Apple's snapshot deletion
+
+`deleteSnapshot` merges the dying snapshot's extentref delta into the next snapshot and frees what nothing else uses. This design keeps the snapshots and changes what they contain. Step 7 uses the same per-view count model that go-apfs-v3's `DeleteSnapshot` uses to rebase survivors.
+
+## Failure matrix
+
+| State or input | What the tool does | How it can fail | What the user is told |
+|---|---|---|---|
+| Path resolves in no view | Stops before any write | Wrong path or case | No match; nothing written |
+| APFS native encryption | Refuses | Flag misread | Volume encrypted; unsupported |
+| Unknown incompatible feature or other macOS version | Refuses | New feature bit | Names the bit |
+| Reaper list not empty | Refuses | Job starts later; the volume is unmounted, so it cannot | Reaper job in flight |
+| Volume mounted, or Time Machine on | Refuses | Mounted after the check | Names the mount; rechecked before commit |
+| Writing to a path that is the live backup | Refuses unless the image's marker file matches the copy | Copy has the same name | Names the required marker |
+| Hard link, clone, compressed, or stream xattr | Refuses the file | Missed sharing | Names inode and view |
+| `DIR_STATS` present | Refuses until step 3 supports it | Wrong ancestor totals | Names the directory |
+| Extentref count would go below zero | Aborts before commit | Delta misread | Range, view, both counts |
+| Snapshot metadata unparseable | Refuses | Newer layout | Record key in hex |
+| Checksum mismatch on read | Aborts | Disk or SMB fault | Block address |
+| SMB drop before the commit write | Old checkpoint stays valid | New blocks are unreferenced | Not committed; old state intact |
+| SMB drop during the checkpoint write | Old checkpoint stays valid if the new one fails its checksum **[A]** | Torn slot accepted | Run verify before any mount |
+| Crash after the commit, before verify | New checkpoint is live | Fault undetected | Run verify; restore the copy if it fails |
+| Undo requested | Restores saved blocks, refuses if any block changed since | Image mounted in between | Make a new copy instead |
+| Free space too low for copy-on-write | Refuses before writing | Miscounted | Blocks needed and free |
+| Checkpoint ring too full to write without reusing the old checkpoint | Refuses before writing | Miscounted ring | Blocks needed and free |
+| Free queue or internal pool full | Refuses before writing | Undetected growth | Entry counts |
+| Block 0 torn | Descriptor ring still holds the superblock **[A]** | Mount reads block 0 first | Verify output |
+| Object-map snapshot flagged pending delete or revert | Refuses | Flag unread | Snapshot xid and flags |
+| Target path is a directory, or a different file in some views | Refuses | Wrong inode removed | View and inode |
+| Target inode COW-exempt | Refuses | Data written in place | Inode and flags |
+| Network verification fails after the edit | Stops; the original is untouched | Time Machine offers a new backup | Restore from the original |
+| Interrupted run leaves a journal | Refuses to start | Stale journal | Journal path and its transaction |
+| `fsck_apfs` passes but a later kernel operation breaks | Torture test catches it on the copy | Case not covered | Test name and fsck lines |
+
+The undo journal is a convenience. **The recovery plan is to discard the reflink copy and make a new one.**
+
+## Validation
+
+Every row runs in a disposable macOS guest, and every script asserts and exits with a verdict. `refcheck.py` checks ownership only and passes known-bad images. File hashes do not cover xattrs or `nchildren`, so compare records too, as the spike's `ViewRecords` does. A pass needs exit 0, no warnings, and every snapshot listed as checked.
+
+| Fixture | Purpose | Status |
+|---|---|---|
+| `asr` two-snapshot images, two name policies | Edit, mount, delete both orders | done **[V]** |
+| Time Machine disk, 4 backups | Restore, back up, thin middle and oldest | done **[V]** |
+| Same, file removed from live too, then 20 GB fill and rehash | Full lifetime, early frees | done **[V]** |
+| Time Machine disk, 12 or more backups with sharing runs | Closure across many views | to do |
+| Clones, hard links, sparse, multi-extent, compressed, `DIR_STATS` | Refusals and edits | to do |
+| Sparse 16 TB image | CABs, multi-block space manager | to do |
+| Encrypted sparsebundle on SMB, 64 MiB bands | Attach, commit, `hdiutil compact`, then Time Machine's own verification (Gate 1d) | to do |
+| Reordered and torn writes, not only prefixes of the write order | Crash safety | to do |
+| Crash injection after every write in step 10 | Old or new state, never a mix | to do |
+
+Negative controls must fail: future `o_xid`, missing deleted markers, and sharing closure switched off. The last two are caught only after a snapshot deletion or a new backup, so those steps are mandatory in every run.
+
+Checks on each edited image: `fsck_apfs -n`; SHA-256 of every other file in every snapshot; a Time Machine restore; a new backup; thinning in three orders with `fsck_apfs -n` after each; block ownership by an independent checker.
+
+## Milestones
+
+| Milestone | Done when | Writes | Estimate |
+|---|---|---|---|
+| 1. Analyzer | Lists versions, nodes to rewrite, sharing, clones, `DIR_STATS` and whole-band savings on the NAS copy. Matches the mount-and-stat measurement | no | 4-8 h |
+| 2. Dry run | Prints every block a commit would write. Matches the spike on all small fixtures | no | not estimated |
+| 3. Writer on fixtures | Every validation row passes | test images | 1.5-3 d |
+| 4. Writer on the reflink copy | `fsck_apfs -n` with snapshots, then Time Machine restore and backup | the copy | unknown; see Gate 1c |
+
+Stop after milestone 1 if the NAS saving is too small. Before milestone 3, time one full `fsck_apfs -n` on the copy: one author reports that the snapshot walk on a 60-backup image "alone takes days".
+
+Estimates come from [FEASIBILITY.md](../FEASIBILITY.md) and are unmeasured.
+
+## Command behavior
+
+- `analyze IMAGE PATH` is read-only.
+- `plan IMAGE PATH` is the dry run. It prints each object, block address, and old and new owner, then a digest.
+- `commit IMAGE PATH --plan DIGEST --commit` refuses if the image changed since that plan. There is no default write mode.
+
+## Coverage gaps against DESIGN-PROMPT
+
+- No Apple reference page numbers: the PDF was not read. Milestone 1 adds them, and post-2020 fields, beside each parsed structure.
+- The extended snapshot metadata object (`apfs_snap_meta_ext_obj_id`) is left alone, as in the spike. Nothing has tested changing it.
+
+## Open questions
+
+1. Does the target use `DIR_STATS`? The analyzer answers this.
+2. Is the live copy of the file already gone or excluded?
+3. How much of the 532.5 GiB lies in whole 64 MiB bands?
+4. Does anything read a deleted marker's `ov_paddr`? Keep it zero, the only form tested.
+5. Does the sharing closure stay small on 64 backups? The analyzer counts it before any writer work.

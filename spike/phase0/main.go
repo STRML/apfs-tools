@@ -38,9 +38,15 @@ func main() {
 	noclose := flag.Bool("noclose", false, "skip sharing closure")
 	live := flag.Bool("live", false, "also remove from the live volume first")
 	noop := flag.Bool("noop", false, "only decode")
+	livedir := flag.String("livedir", "/Fixture/", "live directory of the file")
+	dump := flag.Bool("dump", false, "print evidence, change nothing")
 	flag.Parse()
 	ctx := context.Background()
 	p := openContainer(*in, *out)
+	if *dump {
+		die("dump", apfs.DumpEvidence(ctx, p))
+		return
+	}
 	before, err := apfs.ViewRecords(ctx, p)
 	die("before", err)
 	if *noop {
@@ -53,7 +59,7 @@ func main() {
 	fmt.Printf("free+pending before %d\n", st0.FreeBlocks+st0.PendingFreeBlocks)
 	for _, n := range strings.Split(*name, ",") {
 		if *live {
-			_, err = apfs.Modify(ctx, p, []apfs.Change{{Operation: "rm", Path: "/Fixture/" + n}}, when)
+			_, err = apfs.Modify(ctx, p, []apfs.Change{{Operation: "rm", Path: *livedir + n}}, when)
 			die("live rm "+n, err)
 		}
 		e := apfs.FrozenEdit{Name: n, FutureXID: *future, NoTombstones: *notomb, NoClosure: *noclose}

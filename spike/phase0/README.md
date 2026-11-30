@@ -8,6 +8,7 @@ This spike edits filesystem trees inside retained APFS snapshots. On macOS 27.2 
 |---|---|
 | `mutate_frozen.go` | Edits the trees; copy into `apfs/` in go-apfs-v3 |
 | `main.go` | Builds one edited image; copy into `cmd/spike/` |
+| `spike_dump.go`, `evidence.txt` | Read-only dump of Apple-written images, and its output |
 | `fork.patch` | Lets go-apfs-v3 accept the Backup role (`0x180`) and snapshot-COW-exempt inodes |
 | `mkbackups.sh`, `hashall.sh`, `tmgate.sh` | Make the Time Machine fixture, hash every backup, run the cycle |
 | `guest.sh` | Runs `fsck_apfs -n`, mounts and hashes each snapshot, then deletes snapshots in two orders |
@@ -50,8 +51,23 @@ The middle column is the second defect that `fsck_apfs` alone did not show. The 
 
 The live volume keeps the newest version until Time Machine drops it, so the edit freed 48 MB of 72 MB. Rerunning the whole `asr` matrix with the closure gave the same results as the table above.
 
+### Hardened gate
+
+`tmgate.sh` now asserts and prints a verdict. It also fills the container with 20 GB of random data while all four originals exist, rehashes every file, and checks again, so a block freed too early would show up.
+
+| Run | Verdict | Notes |
+|---|---|---|
+| Unedited control, within an hour of the backups | pass | 5 snapshots after the next backup |
+| Unedited control, later | pass | 2 snapshots after the next backup; Time Machine thinned the rest |
+| Remove `vm.hds` everywhere, live included | pass | Frees all 72 MB |
+| Remove `vm.hds` from one middle backup only | pass | Others unchanged; thinning matched the later control |
+
+Two earlier control runs failed because of harness bugs (a disk-enumeration race, and an `fsck` on a mounted container). Both were fixed and rerun.
+
+The edit without sharing closure is the one case that only the next backup exposed. It ran on the earlier script only.
+
 ## Not tested
 
-- Removing the file from a subset of Time Machine backups, or from live as well
-- The Time Machine app interface, and backing up to a network sparsebundle
+- The Time Machine app interface, and a network sparsebundle with Time Machine verification (Gate 1d)
+- Crash safety: the commit path never flushes
 - Directory statistics, encrypted volumes, multi-terabyte containers, or CABs

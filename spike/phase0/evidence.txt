@@ -1,0 +1,30 @@
+Output of `spike -dump` on 2026-11-30.
+First: unedited Time Machine disk. Second: apfs.after, unedited.
+
+container xid 134 blocks 5191670 reaper_oid 1025
+deleted marker oid 1078 xid 69 paddr 0x13e54; previous version xid 25 paddr 0x13cef same=false
+deleted marker oid 1371 xid 69 paddr 0x13e55; previous version xid 22 paddr 0x13e35 same=false
+deleted marker oid 1374 xid 69 paddr 0x13e39; previous version xid 25 paddr 0x13d11 same=false
+deleted marker oid 1418 xid 90 paddr 0x13e66; previous version xid 60 paddr 0x13cfa same=false
+deleted marker oid 1419 xid 90 paddr 0x13e6c; previous version xid 66 paddr 0x13cf4 same=false
+deleted marker oid 1421 xid 117 paddr 0x13e89; previous version xid 90 paddr 0x13e70 same=false
+deleted marker oid 1459 xid 117 paddr 0x13e7c; previous version xid 81 paddr 0x13e68 same=false
+deleted marker oid 1460 xid 117 paddr 0x13e4d; previous version xid 87 paddr 0x13d00 same=false
+deleted marker oid 1461 xid 117 paddr 0x13e87; previous version xid 85 paddr 0x13ced same=false
+role 0x180 omap: deleted 9 by ov_size map[4096:9]; o_xid==ok_xid 382, o_xid<ok_xid 0; oids 323, multi-version 34
+  vm.hds inode 3398 internal_flags 0x8040
+view 29: nodes 308 shared 286 levels 3 kinds map[3:2192 4:4705 6:565 8:1194 9:2192] dirstat-inodes 0 extref records 820 alloc_count 12371 files 1106 dirs 574 alloced 24770 freed 12722 o_xid 29 root 0x404 extref144 0x0 snapmeta152 0x0
+  vm.hds inode 3968 internal_flags 0x8440
+view 70: nodes 310 shared 297 levels 3 kinds map[3:2210 4:4708 6:580 8:1224 9:2210] dirstat-inodes 0 extref records 60 alloc_count 18860 files 1124 dirs 574 alloced 43953 freed 25444 o_xid 70 root 0x404 extref144 0x0 snapmeta152 0x0
+  vm.hds inode 3968 internal_flags 0x8440
+view 91: nodes 312 shared 299 levels 3 kinds map[3:2212 4:4710 6:582 8:1226 9:2212] dirstat-inodes 0 extref records 15 alloc_count 19132 files 1126 dirs 574 alloced 56923 freed 38160 o_xid 91 root 0x404 extref144 0x0 snapmeta152 0x0
+  vm.hds inode 5042 internal_flags 0x8440
+view 118: nodes 312 shared 305 levels 3 kinds map[3:2214 4:4712 6:584 8:1238 9:2214] dirstat-inodes 0 extref records 16 alloc_count 25545 files 1128 dirs 574 alloced 76037 freed 50876 o_xid 118 root 0x404 extref144 0x0 snapmeta152 0x0
+  vm.hds inode 5042 internal_flags 0x8440
+view live: nodes 313 shared 295 levels 3 kinds map[3:2215 4:4713 6:586 8:1242 9:2215] dirstat-inodes 0 extref records 46 alloc_count 26419 files 1129 dirs 574 alloced 76904 freed 50889 o_xid 134 root 0x404 extref144 0x13ea4 snapmeta152 0x13e83
+
+container xid 18 blocks 32758 reaper_oid 1025
+role 0x0 omap: deleted 0 by ov_size map[]; o_xid==ok_xid 22, o_xid<ok_xid 0; oids 13, multi-version 6
+view 8: nodes 11 shared 7 levels 2 kinds map[3:120 4:10 5:2 6:111 8:117 9:121 12:2] dirstat-inodes 0 extref records 115 alloc_count 16565 files 113 dirs 3 alloced 16644 freed 96 o_xid 8 root 0x404 extref144 0x0 snapmeta152 0x0
+view 16: nodes 12 shared 8 levels 2 kinds map[3:125 4:10 5:2 6:116 8:124 9:126 12:2] dirstat-inodes 0 extref records 16 alloc_count 16606 files 118 dirs 3 alloced 16677 freed 96 o_xid 16 root 0x404 extref144 0x0 snapmeta152 0x0
+view live: nodes 12 shared 8 levels 2 kinds map[3:127 4:10 5:2 6:118 8:126 9:128 12:2] dirstat-inodes 0 extref records 2 alloc_count 16614 files 120 dirs 3 alloced 16679 freed 96 o_xid 18 root 0x404 extref144 0x42f1 snapmeta152 0x42e7
