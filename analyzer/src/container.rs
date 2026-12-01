@@ -9,6 +9,14 @@ pub struct Container {
     pub checkpoint: PAddr,
     pub volumes: Vec<Volume>,
     pub space: Vec<u8>,
+    pub newer: Vec<NewerBlock>,
+}
+
+/// A descriptor-ring block from a later transaction than the checkpoint in use.
+pub struct NewerBlock {
+    pub block: PAddr,
+    pub xid: Xid,
+    pub reason: String,
 }
 
 #[derive(Clone)]
@@ -63,7 +71,12 @@ impl Volume {
 impl Container {
     pub fn open(path: &str) -> Result<Self> {
         let (mut disk, locator) = Disk::open(path)?;
-        let (checkpoint, nx, objects) = select(&mut disk, &locator)?;
+        let Checkpoint {
+            address: checkpoint,
+            nx,
+            objects,
+            newer,
+        } = select(&mut disk, &locator)?;
         let xid = Xid(u64le(&nx, 16));
         let space = objects
             .get(&Oid(u64le(&nx, 152)))
@@ -100,12 +113,22 @@ impl Container {
             checkpoint,
             volumes,
             space: space.clone(),
+            newer,
         })
     }
 }
 
 type Objects = HashMap<Oid, Vec<u8>>;
-type Checkpoint = (PAddr, Rc<[u8]>, Objects);
+
+struct Checkpoint {
+    address: PAddr,
+    nx: Rc<[u8]>,
+    objects: Objects,
+    newer: Vec<NewerBlock>,
+}
+
+const NX_SUPERBLOCK: u32 = 0x80000001;
+const CHECKPOINT_MAP: u32 = 0x4000000c;
 
 fn select(disk: &mut Disk, locator: &[u8]) -> Result<Checkpoint> {
     let count = u64::from(u32le(locator, 104));
@@ -122,7 +145,7 @@ fn select(disk: &mut Disk, locator: &[u8]) -> Result<Checkpoint> {
     for block in base..base + count {
         let data = disk.raw(PAddr(block))?;
         if &data[32..36] == b"NXSB"
-            && u32le(&data, 24) == 0x80000001
+            && u32le(&data, 24) == NX_SUPERBLOCK
             && data[72..88] == locator[72..88]
             && data[104..128] == locator[104..128]
             && u64le(&data, 8) == 1
@@ -137,6 +160,7 @@ fn select(disk: &mut Disk, locator: &[u8]) -> Result<Checkpoint> {
     let mut failure = check(locator, PAddr(0))
         .err()
         .unwrap_or_else(|| "no checksummed NXSB in descriptor ring".to_owned());
+    let mut rejected = HashMap::new();
     for (xid, address) in candidates {
         let nx = disk.object(address, 1)?;
         let flags = u64le(&nx, 64);
@@ -151,11 +175,49 @@ fn select(disk: &mut Disk, locator: &[u8]) -> Result<Checkpoint> {
             return Err(format!("{reason}, flags {flags:#x}"));
         }
         match checkpoint_objects(disk, &nx, address, xid) {
-            Ok(objects) => return Ok((address, nx, objects)),
-            Err(reason) => failure = format!("checkpoint xid {xid}: {reason}"),
+            Ok(objects) => {
+                let newer = newer_blocks(disk, locator, Xid(xid), &rejected)?;
+                return Ok(Checkpoint {
+                    address,
+                    nx,
+                    objects,
+                    newer,
+                });
+            }
+            Err(reason) => {
+                failure = format!("checkpoint xid {xid}: {reason}");
+                rejected.insert(address, failure.clone());
+            }
         }
     }
     Err(failure)
+}
+
+fn newer_blocks(
+    disk: &mut Disk,
+    locator: &[u8],
+    selected: Xid,
+    rejected: &HashMap<PAddr, String>,
+) -> Result<Vec<NewerBlock>> {
+    let base = u64le(locator, 112);
+    let ring = base..base + u64::from(u32le(locator, 104));
+    let mut newer = Vec::new();
+    for block in std::iter::once(0).chain(ring).map(PAddr) {
+        let data = disk.raw(block)?;
+        let xid = Xid(u64le(&data, 16));
+        let kind = u32le(&data, 24);
+        let superblock = &data[32..36] == b"NXSB" || kind == NX_SUPERBLOCK;
+        if xid <= selected || !(superblock || kind == CHECKPOINT_MAP) {
+            continue;
+        }
+        let reason = rejected
+            .get(&block)
+            .cloned()
+            .or_else(|| check(&data, block).err())
+            .unwrap_or_else(|| "no usable superblock for this checkpoint".to_owned());
+        newer.push(NewerBlock { block, xid, reason });
+    }
+    Ok(newer)
 }
 
 fn checkpoint_objects(disk: &mut Disk, nx: &[u8], address: PAddr, xid: u64) -> Result<Objects> {
@@ -189,7 +251,7 @@ fn checkpoint_objects(disk: &mut Disk, nx: &[u8], address: PAddr, xid: u64) -> R
         let map = disk.object(at, 12)?;
         let count = u32le(&map, 36) as usize;
         require(
-            u32le(&map, 24) == 0x4000000c
+            u32le(&map, 24) == CHECKPOINT_MAP
                 && u64le(&map, 8) == at.0
                 && u64le(&map, 16) == xid
                 && u32le(&map, 32) == u32::from(i == length - 2)

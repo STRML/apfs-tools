@@ -670,6 +670,7 @@ fn bad_options_are_refused_before_the_image_opens() {
             vec!["--suffix", "--suffix"],
             "--suffix is given more than once",
         ),
+        (vec!["--json"], "--json is given more than once"),
         (vec!["--bogus"], "unknown flag --bogus"),
         (vec!["--band-size"], "requires a byte count"),
         (vec!["--band-size", "0"], "band size must be"),
@@ -686,7 +687,7 @@ fn bad_options_are_refused_before_the_image_opens() {
 fn damaged_tree_node_on_the_path_is_refused() {
     use std::os::unix::fs::FileExt;
     let image = fixture("matrix/apfs.after__noop.raw");
-    for subtype in [14u32, 15, 11] {
+    for subtype in [14u32, 15, 11, 16, 19] {
         let scratch = Scratch::whole_container(&image);
         let mut damaged = 0;
         for block in 0..32758u64 {
@@ -711,12 +712,77 @@ fn damaged_tree_node_on_the_path_is_refused() {
 fn plan_names_the_checkpoint_it_read() {
     use std::os::unix::fs::FileExt;
     let scratch = Scratch::whole_container(&fixture("matrix/apfs.after__noop.raw"));
-    let args = ["plan-size", scratch.name(), "/Fixture/binary.bin"];
+    let args = ["plan-size", scratch.name(), "/Fixture/generation.txt"];
     assert!(run(&args).contains("\"container\":{\"xid\":18,"));
-    let mut newest = scratch.read(4);
-    newest[2000] ^= 1;
-    scratch.file.write_all_at(&newest, 4 * 4096).unwrap();
-    assert!(run(&args).contains("\"container\":{\"xid\":17,"));
+    let intact = run(&args);
+    assert!(
+        intact.contains("\"admitted\":true,\"refusals\":[]"),
+        "{intact}"
+    );
+    assert!(
+        intact.contains("\"newer_checkpoint_blocks\":[]"),
+        "{intact}"
+    );
+    let (map, superblock) = (scratch.read(3), scratch.read(4));
+    let flipped = |block: &[u8]| {
+        let mut data = block.to_vec();
+        data[2000] ^= 1;
+        data
+    };
+    for (name, at, damage, evidence) in [
+        (
+            "superblock checksum",
+            4,
+            flipped(&superblock),
+            "{\"block\":4,\"xid\":18,\"reason\":\"Fletcher-64 checksum mismatch at block 0x4\"}",
+        ),
+        (
+            "superblock erased",
+            4,
+            vec![0; 4096],
+            "{\"block\":3,\"xid\":18,\"reason\":\"no usable superblock for this checkpoint\"}",
+        ),
+        (
+            "map checksum",
+            3,
+            flipped(&map),
+            "{\"block\":4,\"xid\":18,\"reason\":\"checkpoint xid 18: Fletcher-64 checksum mismatch at block 0x3\"}",
+        ),
+    ] {
+        scratch.file.write_all_at(&damage, at * 4096).unwrap();
+        let plan = run(&args);
+        assert!(plan.contains("\"container\":{\"xid\":17,"), "{name}: {plan}");
+        assert!(plan.contains(evidence), "{name}: {plan}");
+        assert!(plan.contains("\"admitted\":false"), "{name}: {plan}");
+        assert!(
+            plan.contains("newer checkpoint xid 18 was not usable"),
+            "{name}: {plan}"
+        );
+        scratch.file.write_all_at(&map, 3 * 4096).unwrap();
+        scratch.file.write_all_at(&superblock, 4 * 4096).unwrap();
+    }
+    assert_eq!(run(&args), intact);
+    let mut locator = scratch.read(0);
+    patch(&mut locator, 16, 19u64);
+    scratch.write(0, &mut locator);
+    let plan = run(&args);
+    assert!(
+        plan.contains(
+            "{\"block\":0,\"xid\":19,\"reason\":\"no usable superblock for this checkpoint\"}"
+        ),
+        "{plan}"
+    );
+    assert!(plan.contains("\"admitted\":false"), "{plan}");
+}
+
+#[test]
+fn a_truncated_container_is_named_as_such() {
+    let scratch = Scratch::whole_container(&fixture("matrix/apfs.after__noop.raw"));
+    scratch.file.set_len(32757 * 4096).unwrap();
+    refused(
+        &["info", scratch.name()],
+        "image holds 32757 of the container's 32758 blocks",
+    );
 }
 
 #[test]

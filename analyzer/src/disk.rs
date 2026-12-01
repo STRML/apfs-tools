@@ -226,7 +226,13 @@ fn locator_at(
         return Ok(None);
     }
     let blocks = u64le(&header, 40);
-    if blocks == 0 || blocks > (limit - offset) / BLOCK {
+    let held = (limit - offset) / BLOCK;
+    if known_start && blocks > held {
+        return Err(format!(
+            "image holds {held} of the container's {blocks} blocks"
+        ));
+    }
+    if blocks == 0 || blocks > held {
         return Ok(None);
     }
     if !known_start && check(&header, PAddr(0)).is_err() {

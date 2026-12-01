@@ -28,6 +28,12 @@ otherwise reclaimable snapshot data that live still references.
 `admitted: false` means the plan contains a refusal, even if the read and the
 space estimate succeeded.
 
+`container` names the checkpoint that was read (`xid`, `checkpoint_block`).
+`newer_checkpoint_blocks` lists blocks from a later transaction that the analyzer
+could not use, with the reason. When the list is not empty, the output describes
+an older state of the container, and `plan-size` is not admitted. A checkpoint
+whose blocks were all lost leaves no evidence and is not detected.
+
 Band boundaries are measured from the start of the image. A raw device hides its
 position in the image, so `plan-size` on a device needs `--image-offset BYTES`.
 It is added to the partition offset the analyzer finds, so use 0 for a

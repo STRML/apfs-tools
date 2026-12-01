@@ -10,15 +10,21 @@ mod snapshot;
 mod space;
 mod tree;
 
-use container::{Container, Volume};
+use container::{Container, NewerBlock, Volume};
 use disk::*;
 use json::{array, nullable, object, quote};
 
 fn main() {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
-    let json = args.iter().any(|arg| arg == "--json");
-    args.retain(|arg| arg != "--json");
-    match run(&args) {
+    let flag = args.iter().position(|arg| arg == "--json");
+    let json = flag.map(|at| args.remove(at)).is_some();
+    let repeated = args.iter().any(|arg| arg == "--json");
+    let result = if repeated {
+        Err(format!("--json {DUPLICATE}"))
+    } else {
+        run(&args)
+    };
+    match result {
         Ok(result) if json => println!("{result}"),
         Ok(result) => println!("{}", json::pretty(&result)),
         Err(error) => {
@@ -152,7 +158,28 @@ fn container_info(c: &Container) -> String {
         ("block_size", BLOCK.to_string()),
         ("block_count", c.disk.blocks.to_string()),
         ("incompatible_features", u64le(&c.nx, 64).to_string()),
+        (
+            "newer_checkpoint_blocks",
+            array(c.newer.iter().map(newer_block_info)),
+        ),
     ])
+}
+
+fn newer_block_info(newer: &NewerBlock) -> String {
+    object([
+        ("block", newer.block.0.to_string()),
+        ("xid", newer.xid.0.to_string()),
+        ("reason", quote(&newer.reason)),
+    ])
+}
+
+fn checkpoint_refusal(c: &Container) -> Option<String> {
+    let newest = c.newer.iter().map(|newer| newer.xid).max()?;
+    Some(format!(
+        "newer checkpoint xid {} was not usable; read xid {}",
+        newest.0,
+        u64le(&c.nx, 16)
+    ))
 }
 
 fn info(mut c: Container) -> Result<String> {
@@ -221,7 +248,11 @@ fn versions(mut c: Container, options: &Options, plan: bool) -> Result<String> {
     let estimate = refs
         .as_ref()
         .map(|refs| plan::analyze(&mut c.disk, &views, &files, refs))
-        .transpose()?;
+        .transpose()?
+        .map(|mut plan| {
+            plan.refusals.extend(checkpoint_refusal(&c));
+            plan
+        });
     let bands = refs
         .as_ref()
         .map(|refs| {
