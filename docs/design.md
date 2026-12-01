@@ -197,7 +197,7 @@ Read-only run on the copy, 2026-11-30, with `fsck_apfs` reading the same NAS: 3,
 | Older mappings that dropping would expose | 92 |
 
 - **The closure is empty for this file.** Eight backups (August to November 2026) and live do not hold it, and the analyzer found no view outside the 57 that shares a replaced node.
-- **Marker case at scale:** Phase 0 tested three such markers. The real file has 3,281, so a fixture needs thousands. The recorded plan shows `admitted: false` because that run predates the step 6 rule. The analyzer has since changed, and the new build has not run on the real volume.
+- **Marker case at scale:** Phase 0 tested three such markers. The real file has 3,281, so a fixture needs thousands. The analyzer's new build ran on the copy on 2026-12-01 in 434 s, after `fsck_apfs` had finished and possibly with blocks still cached. All figures above are unchanged, and it reports `admitted: true` under the step 6 rule. That result covers the target file's own path only: the damaged node is outside it, so `admitted: true` does not mean the volume is sound.
 - **Node removal is new at this size:** about 8,100 extents per version delete thousands of whole leaves. The fixture's largest version has far fewer, so a fragmented-file fixture is required before the writer.
 - **Versions share blocks** through Time Machine's own copying, 80 GiB in total. Step 2's "refuse any clone-shared extent" must mean sharing with a non-target file only.
 
