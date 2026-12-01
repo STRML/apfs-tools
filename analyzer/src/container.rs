@@ -223,8 +223,6 @@ fn newer_blocks(
 
 fn newer_data(disk: &mut Disk, nx: &[u8], selected: Xid) -> Result<Vec<NewerBlock>> {
     const CHUNK: u64 = 1024;
-    const STORAGE_MASK: u32 = 0xc0000000;
-    const EPHEMERAL: u32 = 0x80000000;
     let end = u64le(nx, 120) + u64::from(u32le(nx, 108));
     let mut newer = Vec::new();
     let mut base = u64le(nx, 120);
@@ -233,10 +231,7 @@ fn newer_data(disk: &mut Disk, nx: &[u8], selected: Xid) -> Result<Vec<NewerBloc
         let chunk = disk.scan(PAddr(base), count)?;
         for (block, data) in (base..).map(PAddr).zip(chunk.chunks_exact(BLOCK as usize)) {
             let xid = Xid(u64le(data, 16));
-            if xid > selected
-                && u32le(data, 24) & STORAGE_MASK == EPHEMERAL
-                && check(data, block).is_ok()
-            {
+            if xid > selected && check(data, block).is_ok() {
                 let reason = "checkpoint data without a usable superblock".to_owned();
                 newer.push(NewerBlock { block, xid, reason });
             }
