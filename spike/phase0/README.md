@@ -66,8 +66,32 @@ Two earlier control runs failed because of harness bugs (a disk-enumeration race
 
 The edit without sharing closure is the one case that only the next backup exposed. It ran on the earlier script only.
 
+## Network gate (Gate 1d), 2026-11-30
+
+`smbgate.sh` runs the Time Machine cycle on an encrypted sparsebundle over SMB. Time Machine made the bundle and its first four backups. The container was then shrunk from 16 TB to 100 GB, because go-apfs-v3 cannot load 16 TB, and the bundle was converted to AES-256. Time Machine added a fifth backup. The guest serves the share to itself, because Tart guests cannot reach each other. The edit removes `vm.hds` from all five snapshots and leaves live alone: 159 changed blocks, written through the SMB mount.
+
+| Step | Unedited control | Edit | Edit without sharing closure |
+|---|---|---|---|
+| `fsck_apfs -n` after the edit | clean | clean | clean |
+| Other files, all five snapshots | baseline | identical, 5 gone | identical, 5 gone |
+| Time Machine full verification, four times | pass | pass | **pass** |
+| Two backups, then `fsck_apfs -n` after each | clean | clean | **orphan omap warnings** |
+| `tmutil restore` from an old backup | pass | pass | pass |
+| Thin a middle and the oldest backup, then `fsck_apfs -n` | clean | clean | orphan omap warnings |
+| Remaining original backups rehashed | identical | identical | identical |
+
+What Time Machine runs, read from its log:
+
+- On a normal mount: `fsck_apfs -q -x`, a quick check.
+- On `tmutil verifybackups` (undocumented) with the image detached: `fsck_apfs -n -x`. `VerificationState` in `com.apple.TimeMachine.MachineID.plist` goes to 0, then to 1 on success, and `VerificationDate` is updated. Backdating `VerificationDate` alone did not trigger it.
+- **It keeps only the exit status.** The no-closure image has orphan mappings and Time Machine still reports success, so its verification cannot stand in for reading the `fsck_apfs` output.
+- `backupd` contains the string `Deleting diskimage which failed backup verification`. No run here reached that path.
+
+Earlier control runs failed on harness bugs: guest disk space, and a backup request that met Time Machine's own unmount after a verification (error 704). Both were fixed and all three images rerun.
+
 ## Not tested
 
-- The Time Machine app interface, and a network sparsebundle with Time Machine verification (Gate 1d)
+- The Time Machine app interface
+- A Synology server, 64 MiB bands, `hdiutil compact`, or a connection drop during the write
 - Crash safety: the commit path never flushes
 - Directory statistics, encrypted volumes, multi-terabyte containers, or CABs
