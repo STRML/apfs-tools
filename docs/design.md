@@ -167,7 +167,7 @@ Checks on each edited image: `fsck_apfs -n`; SHA-256 of every other file in ever
 | 3. Writer on fixtures | Every validation row passes | test images | 1.5-3 d |
 | 4. Writer on the reflink copy | `fsck_apfs -n` with snapshots, then Time Machine restore and backup | the copy | one `fsck_apfs` pass took 17.2 h; blocked, see "The real volume is already damaged" |
 
-Stop after milestone 1 if the NAS saving is too small. One full `fsck_apfs -n` on the copy took 17.2 h (61,871 s), about 10 minutes per snapshot for the middle ones and 17-68 minutes for most of the later ones. The NAS's RAID parity scrub ran from 23:00 on 2026-11-30 to 00:47 on 2026-12-01, inside the run. Snapshots 49-53 (25-42 minutes each) overlap it, but snapshot 54 (68 minutes) began after it.
+Stop after milestone 1 if the NAS saving is too small. One full `fsck_apfs -n` on the copy took 17.2 h (61,871 s), about 10 minutes per snapshot for the middle ones and 17-68 minutes for most of the later ones. The NAS's RAID parity scrub ran from 23:00 on 2026-11-30 to 00:47 on 2026-12-01, inside the run. Snapshots 49-52 (25-42 minutes each) overlap it, but 53 and 54 (28 and 68 minutes) began after it.
 
 Estimates come from [FEASIBILITY.md](../FEASIBILITY.md) and are unmeasured.
 
