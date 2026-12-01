@@ -12,6 +12,12 @@ Fixture: the 20 GB Time Machine image `tm/base.raw` (four backups). `mkdamage.py
 - The key-count shortfall equals the number of entries in the leaf (4 and 64 here), so the real leaf (shortfall 1) held one entry.
 - `rebuild.py` gets the missing entries from inodes whose parent is the directory and which no surviving entry names. The key hash formula matched 10 of 10 surviving entries. The first rebuilt key must equal the parent node's slot key, and it did. The rebuilt entries equal the originals. 64 bytes of the node differ in layout.
 - Lost and guessed: `date_added`, taken from sibling entries (all the same here; it matched the original).
+## Read-only dry run on the real copy
+
+The copy was attached read-only. The folder's inode says 3 children; 2 entries survive. The lost entry is the parent's slot key, and inode 48262764 in live and snapshots 62 to 65 carries that name and that parent folder. It was found through snapshot 61, where the same file sits in the previous folder. The key built from it equals the parent's slot key. `rebuilt-block.bin` is the one-entry node that would replace block 498927471 (checked: checksum valid, decodes). `damaged-block.bin` is the undo copy. The only guess is `date_added`, copied from a sibling. **Nothing was written to the real volume.**
+
+A clean `fsck_apfs` after such a repair says nothing about file contents: APFS does not checksum them, and a lost write inside a file would leave no trace. Comparing files backed up around 2026-11-26 with their originals is the only check, and it is not done.
+
 - Only the directory-entry case was rebuilt. Not tested: the 64-entry mixed leaf, a Time Machine cycle on the rebuilt image, and the real volume.
 
 Logs are in this folder. `rebuild.py` reads the fixture original only to compare; the rebuild itself uses the damaged image.
