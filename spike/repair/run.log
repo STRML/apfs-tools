@@ -1,0 +1,52 @@
+== control
+fsck -n before: rc=0 0 problem lines
+control.before hashed: 4 snapshots,     5613 files, read errors 0
+== drecleaf
+fsck -n before: rc=8 10 problem lines
+drecleaf.before hashed: 4 snapshots,     5583 files, read errors 0
+fsck -y: rc=8
+error: btn: invalid btn_btree.bt_key_count (expected 10967, actual 10971)
+Fix btree: bt_key_count (10971)? YES
+error: btn: oid (1028), xid (134), type (0x2), subtype (0xe), flags (0x1) level (2)
+error: btn: invalid btn_btree.bt_node_count (expected 312, actual 313)
+Fix btree: bt_node_count (313)? YES
+** Checking the extent ref tree.
+** Verifying volume object map space.
+** The volume /dev/rdisk10s1 with UUID 431C1AD9-1150-4304-B3F1-291411CBC272 was found to be corrupt and needs to be repaired.
+** Verifying allocated space.
+** Performing deferred repairs.
+error: Unable to perform deferred repairs without full space verification
+** The container /dev/rdisk10 could not be verified completely.
+fsck -n after: rc=8
+** Verifying volume object map space.
+** The volume /dev/rdisk10s1 with UUID 431C1AD9-1150-4304-B3F1-291411CBC272 was found to be corrupt and needs to be repaired.
+** Verifying allocated space.
+** Performing deferred repairs.
+error: Unable to perform deferred repairs without full space verification
+** The container /dev/rdisk10 could not be verified completely.
+drecleaf.after hashed: 4 snapshots,     5583 files, read errors 0
+== mixedleaf
+fsck -n before: rc=8 10 problem lines
+mixedleaf.before hashed: 4 snapshots,     5373 files, read errors 0
+fsck -y: rc=8
+error: btn: invalid btn_btree.bt_key_count (expected 10907, actual 10971)
+Fix btree: bt_key_count (10971)? YES
+error: btn: oid (1028), xid (134), type (0x2), subtype (0xe), flags (0x1) level (2)
+error: btn: invalid btn_btree.bt_node_count (expected 312, actual 313)
+Fix btree: bt_node_count (313)? YES
+** Checking the extent ref tree.
+** Verifying volume object map space.
+** The volume /dev/rdisk12s1 with UUID 431C1AD9-1150-4304-B3F1-291411CBC272 was found to be corrupt and needs to be repaired.
+** Verifying allocated space.
+** Performing deferred repairs.
+error: Unable to perform deferred repairs without full space verification
+** The container /dev/rdisk12 could not be verified completely.
+fsck -n after: rc=8
+** Verifying volume object map space.
+** The volume /dev/rdisk12s1 with UUID 431C1AD9-1150-4304-B3F1-291411CBC272 was found to be corrupt and needs to be repaired.
+** Verifying allocated space.
+** Performing deferred repairs.
+error: Unable to perform deferred repairs without full space verification
+** The container /dev/rdisk12 could not be verified completely.
+mixedleaf.after hashed: 4 snapshots,     5373 files, read errors 0
+DONE

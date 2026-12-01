@@ -1,0 +1,29 @@
+** Checking the container superblock.
+   Checking the checkpoint with transaction ID 134.
+** Checking the space manager.
+** Checking the space manager free queue trees.
+** Checking the object map.
+** Checking volume /dev/rdisk10s1.
+** Checking the APFS volume superblock.
+   The volume TMDEST was formatted by newfs_apfs (3288.41.1) and last modified by fsck_apfs (3288.41.1).
+** Checking the object map.
+** Checking the snapshot metadata tree.
+** Checking the snapshot metadata.
+** Checking snapshot 1 of 4 (com.apple.TimeMachine.2026-11-30-165443.backup, transaction ID 29)
+warning: (oid 0x43a) apfs_root: btn: invalid o_cksum (0xa480bcf0e99f29f6)
+** Checking snapshot 2 of 4 (com.apple.TimeMachine.2026-11-30-165500.backup, transaction ID 70)
+warning: (oid 0x43a) apfs_root: btn: invalid o_cksum (0xa480bcf0e99f29f6)
+** Checking snapshot 3 of 4 (com.apple.TimeMachine.2026-11-30-165514.backup, transaction ID 91)
+warning: (oid 0x43a) apfs_root: btn: invalid o_cksum (0xa480bcf0e99f29f6)
+** Checking snapshot 4 of 4 (com.apple.TimeMachine.2026-11-30-165527.backup, transaction ID 118)
+warning: (oid 0x43a) apfs_root: btn: invalid o_cksum (0xa480bcf0e99f29f6)
+** Checking the fsroot tree.
+warning: (oid 0x43a) apfs_root: btn: invalid o_cksum (0xa480bcf0e99f29f6)
+warning: aborting jobj validations for current fsck pass - trying to repair fsroot tree with invalid nodes
+** Checking the extent ref tree.
+** Verifying volume object map space.
+** The volume /dev/rdisk10s1 with UUID 431C1AD9-1150-4304-B3F1-291411CBC272 was found to be corrupt and needs to be repaired.
+** Verifying allocated space.
+** Performing deferred repairs.
+error: Unable to perform deferred repairs without full space verification
+** The container /dev/rdisk10 could not be verified completely.

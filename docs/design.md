@@ -223,7 +223,7 @@ The full `fsck_apfs -n` on the unedited copy (2026-11-30 to 2026-12-01) exited 8
 
 Consequences:
 
-1. "`fsck_apfs` exits 0" cannot be the pass rule on this volume. Either the damage is repaired first on a copy, or the rule becomes "same errors as the unedited baseline". The second hides any new fault behind the first: `fsck_apfs` skipped checks after it, and never verified allocation.
+1. A rebuild of this kind of leaf is clean on a small fixture, and `fsck_apfs -y` is not a repair there; see [spike/repair](../spike/repair/README.md). "`fsck_apfs` exits 0" cannot be the pass rule on this volume until then. Either the damage is repaired first on a copy, or the rule becomes "same errors as the unedited baseline". The second hides any new fault behind the first: `fsck_apfs` skipped checks after it, and never verified allocation.
 2. Time Machine's full verification uses the same exit status. On this volume it would be expected to fail (inference, not run), and `backupd` contains `Deleting diskimage which failed backup verification`. Do not run `tmutil verifybackups` on the original.
 3. A thinning that deletes the folder may reach the bad node. What Time Machine does then is unknown.
 

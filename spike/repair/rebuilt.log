@@ -1,0 +1,8 @@
+fsck -n: rc=0 problem lines 0 snapshots 4
+** Verifying volume object map space.
+** The volume /dev/rdisk14s1 with UUID 431C1AD9-1150-4304-B3F1-291411CBC272 appears to be OK.
+** Verifying allocated space.
+** The container /dev/rdisk14 appears to be OK.
+rebuilt.before hashed: 4 snapshots,     5613 files, read errors 0
+hash diff lines vs control:        0
+DONE
