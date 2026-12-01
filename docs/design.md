@@ -167,7 +167,7 @@ Checks on each edited image: `fsck_apfs -n`; SHA-256 of every other file in ever
 | 3. Writer on fixtures | Every validation row passes | test images | 1.5-3 d |
 | 4. Writer on the reflink copy | `fsck_apfs -n` with snapshots, then Time Machine restore and backup | the copy | one `fsck_apfs` pass took 17.2 h; blocked, see "The real volume is already damaged" |
 
-Stop after milestone 1 if the NAS saving is too small. One full `fsck_apfs -n` on the copy took 17.2 h (61,871 s), about 10 minutes per snapshot for the middle ones and 17-68 minutes for most of the later ones.
+Stop after milestone 1 if the NAS saving is too small. One full `fsck_apfs -n` on the copy took 17.2 h (61,871 s), about 10 minutes per snapshot for the middle ones and 17-68 minutes for most of the later ones. A NAS data scrub finished at 00:47 on 2026-12-01, during the run; when it started was not recorded, so it may have slowed part of it.
 
 Estimates come from [FEASIBILITY.md](../FEASIBILITY.md) and are unmeasured.
 
@@ -216,7 +216,7 @@ The full `fsck_apfs -n` on the unedited copy (2026-11-30 to 2026-12-01) exited 8
 | Same block in the original bundle | Byte-identical ciphertext, band `76f4`, modified 2026-11-28 20:28:38 |
 
 - The copy matches the original here, so neither the copying nor this project's reads caused it. Both share storage on the NAS, so this does not rule out damage on the NAS itself.
-- The cause is unknown. The band was last written two days before this project's first run.
+- The cause is unknown. The band was last written two days before this project's first run. DSM reports the pool and all drives healthy (a S.M.A.R.T. test was in progress on drive 1) and the scrub complete. The block still read as damaged after that scrub. Whether the share has data checksums on, and what the scrub logged, is unchecked; without checksums a scrub cannot see this kind of damage.
 - The leaves of the live tree beyond what `fsck_apfs` read before it stopped are unchecked by this project.
 
 Consequences:
