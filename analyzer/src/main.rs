@@ -40,7 +40,7 @@ fn run(args: &[String]) -> Result<String> {
             versions(Container::open(image)?, &options, plan)
         }
         _ => Err(
-            "usage: apfs-analyze info IMAGE | (versions|plan-size) IMAGE [--suffix] PATH... [--json]"
+            "usage: apfs-analyze info IMAGE | versions IMAGE [--suffix] PATH... | plan-size IMAGE [--suffix] [--band-size BYTES] [--image-offset BYTES] PATH... [--json]"
                 .into(),
         ),
     }
@@ -53,6 +53,8 @@ struct Options {
     image_offset: Option<u64>,
 }
 
+const DUPLICATE: &str = "is given more than once";
+
 impl Options {
     fn parse(args: &[String], plan: bool) -> Result<Self> {
         let mut options = Self {
@@ -61,8 +63,13 @@ impl Options {
             band_size: space::DEFAULT_BAND_SIZE,
             image_offset: None,
         };
+        let mut seen = Vec::new();
         let mut args = args.iter();
         while let Some(arg) = args.next() {
+            if arg.starts_with("--") {
+                require(!seen.contains(&arg), &format!("{arg} {DUPLICATE}"))?;
+                seen.push(arg);
+            }
             match arg.as_str() {
                 "--suffix" => options.suffix = true,
                 "--band-size" => options.band_size = byte_count(arg, args.next(), plan)?,
@@ -73,8 +80,22 @@ impl Options {
                 _ => options.paths.push(arg.clone()),
             }
         }
-        require(!options.paths.is_empty(), "expected at least one PATH")?;
+        options.validate()?;
         Ok(options)
+    }
+
+    fn validate(&self) -> Result<()> {
+        require(!self.paths.is_empty(), "expected at least one PATH")?;
+        require(
+            self.band_size > 0 && self.band_size.is_multiple_of(BLOCK),
+            "band size must be a positive multiple of 4096 bytes",
+        )?;
+        let origin = self.image_offset.unwrap_or(0);
+        require(
+            origin < 1 << 60 && origin.is_multiple_of(BLOCK),
+            "--image-offset must be a multiple of 4096 bytes below 2^60",
+        )?;
+        self.parts().map(|_| ())
     }
 
     fn parts(&self) -> Result<Vec<Vec<&str>>> {
@@ -123,15 +144,19 @@ fn volume_info(v: &Volume) -> String {
     ])
 }
 
-fn info(mut c: Container) -> Result<String> {
-    let container = object([
+fn container_info(c: &Container) -> String {
+    object([
         ("xid", u64le(&c.nx, 16).to_string()),
         ("byte_offset", c.disk.offset.to_string()),
         ("checkpoint_block", c.checkpoint.0.to_string()),
         ("block_size", BLOCK.to_string()),
         ("block_count", c.disk.blocks.to_string()),
         ("incompatible_features", u64le(&c.nx, 64).to_string()),
-    ]);
+    ])
+}
+
+fn info(mut c: Container) -> Result<String> {
+    let container = container_info(&c);
     let mut volumes = Vec::new();
     for volume in c.volumes {
         let description = volume_info(&volume);
@@ -175,10 +200,7 @@ fn versions(mut c: Container, options: &Options, plan: bool) -> Result<String> {
         "a device needs --image-offset: its byte offset from the start of the disk image",
     )?;
     let origin = options.image_offset.unwrap_or(0);
-    require(
-        origin < 1 << 60 && origin.is_multiple_of(BLOCK),
-        "--image-offset must be a multiple of 4096 bytes below 2^60",
-    )?;
+    let container = container_info(&c);
     require(
         c.volumes.len() == 1,
         "path lookup requires one volume in the container",
@@ -239,6 +261,7 @@ fn versions(mut c: Container, options: &Options, plan: bool) -> Result<String> {
         ])
     });
     Ok(object([
+        ("container", container),
         ("paths", array(options.paths.iter().map(|path| quote(path)))),
         ("view_count", views.len().to_string()),
         ("version_count", versions.len().to_string()),

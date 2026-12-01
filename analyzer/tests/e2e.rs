@@ -656,6 +656,70 @@ fn alternative_paths_merge_and_refuse_ambiguity() {
 }
 
 #[test]
+fn bad_options_are_refused_before_the_image_opens() {
+    for (args, reason) in [
+        (
+            vec!["--band-size", "4096", "--band-size", "8192"],
+            "--band-size is given more than once",
+        ),
+        (
+            vec!["--image-offset", "0", "--image-offset", "4096"],
+            "--image-offset is given more than once",
+        ),
+        (
+            vec!["--suffix", "--suffix"],
+            "--suffix is given more than once",
+        ),
+        (vec!["--bogus"], "unknown flag --bogus"),
+        (vec!["--band-size"], "requires a byte count"),
+        (vec!["--band-size", "0"], "band size must be"),
+        (vec!["--band-size", "4097"], "band size must be"),
+        (vec!["--image-offset", "512"], "--image-offset must be"),
+        (vec!["/a/../b"], "expected a file path"),
+    ] {
+        let start = ["plan-size", "/nonexistent.raw", "/x"];
+        refused(&[&start, args.as_slice()].concat(), reason);
+    }
+}
+
+#[test]
+fn damaged_tree_node_on_the_path_is_refused() {
+    use std::os::unix::fs::FileExt;
+    let image = fixture("matrix/apfs.after__noop.raw");
+    for subtype in [14u32, 15, 11] {
+        let scratch = Scratch::whole_container(&image);
+        let mut damaged = 0;
+        for block in 0..32758u64 {
+            let mut data = scratch.read(block);
+            let kind = u32::from_le_bytes(data[24..28].try_into().unwrap()) & 0xffff;
+            if !(2..=3).contains(&kind) || data[28..32] != subtype.to_le_bytes() {
+                continue;
+            }
+            data[2000] ^= 1;
+            scratch.file.write_all_at(&data, block * 4096).unwrap();
+            damaged += 1;
+        }
+        assert!(damaged > 0, "subtype {subtype}");
+        refused(
+            &["plan-size", scratch.name(), "/Fixture/binary.bin"],
+            "Fletcher-64 checksum mismatch",
+        );
+    }
+}
+
+#[test]
+fn plan_names_the_checkpoint_it_read() {
+    use std::os::unix::fs::FileExt;
+    let scratch = Scratch::whole_container(&fixture("matrix/apfs.after__noop.raw"));
+    let args = ["plan-size", scratch.name(), "/Fixture/binary.bin"];
+    assert!(run(&args).contains("\"container\":{\"xid\":18,"));
+    let mut newest = scratch.read(4);
+    newest[2000] ^= 1;
+    scratch.file.write_all_at(&newest, 4 * 4096).unwrap();
+    assert!(run(&args).contains("\"container\":{\"xid\":17,"));
+}
+
+#[test]
 fn versions_name_why_a_directory_is_not_a_target() {
     let image = fixture("matrix/apfs.after__noop.raw");
     let result = run(&["versions", &image, "/Fixture"]);

@@ -192,10 +192,6 @@ pub fn bands(
     origin: u64,
     released: &[Blocks],
 ) -> Result<Bands> {
-    require(
-        size > 0 && size.is_multiple_of(BLOCK),
-        "band size must be a positive multiple of 4096 bytes",
-    )?;
     let space = Space::read(bytes, disk.blocks)?;
     let offset = disk.offset + origin;
     let container_end = offset + disk.blocks * BLOCK;
