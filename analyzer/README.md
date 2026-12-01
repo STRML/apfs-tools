@@ -31,8 +31,13 @@ space estimate succeeded.
 `container` names the checkpoint that was read (`xid`, `checkpoint_block`).
 `newer_checkpoint_blocks` lists blocks from a later transaction that the analyzer
 could not use, with the reason. When the list is not empty, the output describes
-an older state of the container, and `plan-size` is not admitted. A checkpoint
-whose blocks were all lost leaves no evidence and is not detected.
+an older state of the container, and `plan-size` is not admitted. Only
+`plan-size` refuses; `info` and `versions` report the list and exit 0.
+
+The evidence comes from block 0, the descriptor ring and the checkpoint data
+ring. Data-ring blocks count only when their checksum is valid. A newer
+checkpoint that left nothing readable in those places is not detected. The data
+ring scan is not counted in `blocks_read`.
 
 Band boundaries are measured from the start of the image. A raw device hides its
 position in the image, so `plan-size` on a device needs `--image-offset BYTES`.

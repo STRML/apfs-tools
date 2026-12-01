@@ -111,6 +111,13 @@ impl Disk {
     }
 
     pub fn span(&mut self, address: PAddr, count: u64) -> Result<Vec<u8>> {
+        let data = self.scan(address, count)?;
+        self.reads += count;
+        Ok(data)
+    }
+
+    /// Reads without counting toward `blocks_read`, which measures the lookup.
+    pub fn scan(&mut self, address: PAddr, count: u64) -> Result<Vec<u8>> {
         require(
             count > 0
                 && count <= 8192
@@ -122,7 +129,6 @@ impl Disk {
         self.file
             .read_exact_at(&mut data, self.offset + address.0 * BLOCK)
             .map_err(|e| format!("read block {:#x}: {e}", address.0))?;
-        self.reads += count;
         Ok(data)
     }
 

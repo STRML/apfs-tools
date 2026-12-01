@@ -762,6 +762,33 @@ fn plan_names_the_checkpoint_it_read() {
         scratch.file.write_all_at(&superblock, 4 * 4096).unwrap();
     }
     assert_eq!(run(&args), intact);
+    let current = scratch.read(0);
+    let mut stale = current.clone();
+    patch(&mut stale, 16, 17u64);
+    scratch.write(0, &mut stale);
+    assert_eq!(run(&args), intact);
+    scratch.file.write_all_at(&[0; 8192], 3 * 4096).unwrap();
+    let plan = run(&args);
+    assert!(plan.contains("\"container\":{\"xid\":17,"), "{plan}");
+    assert!(
+        plan.contains("\"xid\":18,\"reason\":\"checkpoint data without a usable superblock\""),
+        "{plan}"
+    );
+    assert!(plan.contains("\"admitted\":false"), "{plan}");
+    scratch.file.write_all_at(&map, 3 * 4096).unwrap();
+    scratch.file.write_all_at(&superblock, 4 * 4096).unwrap();
+    scratch.file.write_all_at(&current, 0).unwrap();
+    let ring_start = u64::from_le_bytes(superblock[120..128].try_into().unwrap());
+    let ring_blocks = u32::from_le_bytes(superblock[108..112].try_into().unwrap());
+    let last = ring_start + u64::from(ring_blocks) - 1;
+    let mut leftover = vec![0; 4096];
+    patch(&mut leftover, 16, 19u64);
+    leftover[24..28].copy_from_slice(&0x80000011u32.to_le_bytes());
+    scratch.file.write_all_at(&leftover, last * 4096).unwrap();
+    assert_eq!(run(&args), intact);
+    scratch.write(last, &mut leftover);
+    assert!(run(&args).contains("newer checkpoint xid 19 was not usable"));
+    scratch.file.write_all_at(&[0; 4096], last * 4096).unwrap();
     let mut locator = scratch.read(0);
     patch(&mut locator, 16, 19u64);
     scratch.write(0, &mut locator);

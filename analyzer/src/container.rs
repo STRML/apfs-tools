@@ -12,7 +12,7 @@ pub struct Container {
     pub newer: Vec<NewerBlock>,
 }
 
-/// A descriptor-ring block from a later transaction than the checkpoint in use.
+/// A checkpoint block from a later transaction than the checkpoint in use.
 pub struct NewerBlock {
     pub block: PAddr,
     pub xid: Xid,
@@ -176,7 +176,8 @@ fn select(disk: &mut Disk, locator: &[u8]) -> Result<Checkpoint> {
         }
         match checkpoint_objects(disk, &nx, address, xid) {
             Ok(objects) => {
-                let newer = newer_blocks(disk, locator, Xid(xid), &rejected)?;
+                let mut newer = newer_blocks(disk, locator, Xid(xid), &rejected)?;
+                newer.extend(newer_data(disk, &nx, Xid(xid))?);
                 return Ok(Checkpoint {
                     address,
                     nx,
@@ -216,6 +217,31 @@ fn newer_blocks(
             .or_else(|| check(&data, block).err())
             .unwrap_or_else(|| "no usable superblock for this checkpoint".to_owned());
         newer.push(NewerBlock { block, xid, reason });
+    }
+    Ok(newer)
+}
+
+fn newer_data(disk: &mut Disk, nx: &[u8], selected: Xid) -> Result<Vec<NewerBlock>> {
+    const CHUNK: u64 = 1024;
+    const STORAGE_MASK: u32 = 0xc0000000;
+    const EPHEMERAL: u32 = 0x80000000;
+    let end = u64le(nx, 120) + u64::from(u32le(nx, 108));
+    let mut newer = Vec::new();
+    let mut base = u64le(nx, 120);
+    while base < end {
+        let count = CHUNK.min(end - base);
+        let chunk = disk.scan(PAddr(base), count)?;
+        for (block, data) in (base..).map(PAddr).zip(chunk.chunks_exact(BLOCK as usize)) {
+            let xid = Xid(u64le(data, 16));
+            if xid > selected
+                && u32le(data, 24) & STORAGE_MASK == EPHEMERAL
+                && check(data, block).is_ok()
+            {
+                let reason = "checkpoint data without a usable superblock".to_owned();
+                newer.push(NewerBlock { block, xid, reason });
+            }
+        }
+        base += count;
     }
     Ok(newer)
 }
