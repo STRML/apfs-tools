@@ -165,9 +165,9 @@ Checks on each edited image: `fsck_apfs -n`; SHA-256 of every other file in ever
 | 1. Analyzer | Lists versions, nodes to rewrite, sharing, clones, `DIR_STATS` and whole-band savings on the NAS copy. Matches the mount-and-stat measurement | no | 4-8 h |
 | 2. Dry run | Prints every block a commit would write. Matches the spike on all small fixtures | no | not estimated |
 | 3. Writer on fixtures | Every validation row passes | test images | 1.5-3 d |
-| 4. Writer on the reflink copy | `fsck_apfs -n` with snapshots, then Time Machine restore and backup | the copy | unknown; see Gate 1c |
+| 4. Writer on the reflink copy | `fsck_apfs -n` with snapshots, then Time Machine restore and backup | the copy | one `fsck_apfs` pass took 17.2 h; blocked, see "The real volume is already damaged" |
 
-Stop after milestone 1 if the NAS saving is too small. Before milestone 3, time one full `fsck_apfs -n` on the copy: one author reports that the snapshot walk on a 60-backup image "alone takes days".
+Stop after milestone 1 if the NAS saving is too small. One full `fsck_apfs -n` on the copy took 17.2 h (61,871 s), about 10 minutes per snapshot for the middle ones and 17-68 minutes for most of the later ones.
 
 Estimates come from [FEASIBILITY.md](../FEASIBILITY.md) and are unmeasured.
 
@@ -200,6 +200,30 @@ Read-only run on the copy, 2026-11-30, with `fsck_apfs` reading the same NAS: 3,
 - **Marker case at scale:** Phase 0 tested three such markers. The real file has 3,281, so a fixture needs thousands. The recorded plan shows `admitted: false` because that run predates the step 6 rule. The analyzer has since changed, and the new build has not run on the real volume.
 - **Node removal is new at this size:** about 8,100 extents per version delete thousands of whole leaves. The fixture's largest version has far fewer, so a fragmented-file fixture is required before the writer.
 - **Versions share blocks** through Time Machine's own copying, 80 GiB in total. Step 2's "refuse any clone-shared extent" must mean sharing with a non-target file only.
+
+## The real volume is already damaged
+
+The full `fsck_apfs -n` on the unedited copy (2026-11-30 to 2026-12-01) exited 8. The only reported checksum error is one tree node:
+
+| Fact | Value |
+|---|---|
+| Node | virtual OID `0x1165657`, mapped at transaction 3459126, block 498927471, one mapping |
+| Views that report it | snapshots 62 to 65 and live |
+| Follow-on errors | `bt_key_count` expected 25819358, actual 25819359; the live tree's record checks were skipped; allocation "could not be verified completely" |
+| Content of the block | High-entropy bytes, no valid object header, same on repeated reads. The four blocks either side also have no valid header |
+| Parent | `0x11650e6`, level 1, slot 41 of 59; every node above the leaves in the live tree passes its checksum |
+| Key range | Entries of one temporary folder inside an interrupted backup. The count being off by one suggests the leaf held one record (inference) |
+| Same block in the original bundle | Byte-identical ciphertext, band `76f4`, modified 2026-11-28 20:28:38 |
+
+- The copy matches the original here, so neither the copying nor this project's reads caused it. Both share storage on the NAS, so this does not rule out damage on the NAS itself.
+- The cause is unknown. The band was last written two days before this project's first run.
+- The leaves of the live tree beyond what `fsck_apfs` read before it stopped are unchecked by this project.
+
+Consequences:
+
+1. "`fsck_apfs` exits 0" cannot be the pass rule on this volume. Either the damage is repaired first on a copy, or the rule becomes "same errors as the unedited baseline". The second hides any new fault behind the first: `fsck_apfs` skipped checks after it, and never verified allocation.
+2. Time Machine's full verification uses the same exit status. On this volume it would be expected to fail (inference, not run), and `backupd` contains `Deleting diskimage which failed backup verification`. Do not run `tmutil verifybackups` on the original.
+3. A thinning that deletes the folder may reach the bad node. What Time Machine does then is unknown.
 
 ## Cutover and space
 
