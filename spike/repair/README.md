@@ -27,7 +27,15 @@ On 2026-12-01, in the disposable guest, `rebuilt-block.bin` replaced block 49892
 | `fsck_apfs -n` before the write (2026-11-30) | exit 8: `invalid o_cksum` on oid `0x1165657`, `bt_key_count` off by one, "found to be corrupt and cannot be repaired" |
 | `fsck_apfs -n` after the write, read-only attach, 2026-12-01 12:39 to 2026-12-02 04:32 EST (57,191 s) | exit 0. It checked all 65 snapshots, the fsroot and extent ref trees, and allocated space, and printed 0 lines with `warning`, `error`, `invalid` or `corrupt`. Volume and container "appear to be OK" ([real-copy-fsck.log](real-copy-fsck.log)) |
 
-The copy is not trusted yet. Its file contents are unchecked beyond the sample above, and no Time Machine restore or new backup has run on it.
+Read-only checks in the guest after `fsck_apfs` (2026-12-02):
+
+| Check | Result |
+|---|---|
+| Kernel lookup in the repaired folder (55593475), live and snapshot 65 | `ls` lists 3 children, as the folder's inode says. The rebuilt entry `DE6D276D-...` resolves by name to inode 48262764 and reads |
+| Git pack files, SHA-256 against the Mac's copies | 52 equal, 0 different (26 from snapshot 1 of 2024-07-24, 26 from snapshot 65); 14 skipped because the Mac's copy is gone or changed size; 0.89 GB read |
+| `tmutil restore` of one pack file from snapshot 1 | exit 0, hash equal |
+
+The copy is not trusted yet. No new Time Machine backup has run on it.
 
 - Only the directory-entry case was rebuilt. Not tested: the 64-entry mixed leaf, and a Time Machine cycle on any rebuilt image, fixture or real copy.
 
