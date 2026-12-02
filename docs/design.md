@@ -165,9 +165,9 @@ Checks on each edited image: `fsck_apfs -n`; SHA-256 of every other file in ever
 | 1. Analyzer | Lists versions, nodes to rewrite, sharing, clones, `DIR_STATS` and whole-band savings on the NAS copy. Matches the mount-and-stat measurement | no | 4-8 h |
 | 2. Dry run | Prints every block a commit would write. Matches the spike on all small fixtures | no | not estimated |
 | 3. Writer on fixtures | Every validation row passes | test images | 1.5-3 d |
-| 4. Writer on the reflink copy | `fsck_apfs -n` with snapshots, then Time Machine restore and backup | the copy | one `fsck_apfs` pass took 17.2 h; blocked, see "The real volume is already damaged" |
+| 4. Writer on the reflink copy | `fsck_apfs -n` with snapshots, then Time Machine restore and backup | the copy | one `fsck_apfs` pass took 15.9-17.2 h; the copy passes it since its repair, see "The real volume is already damaged" |
 
-Stop after milestone 1 if the NAS saving is too small. One full `fsck_apfs -n` on the copy took 17.2 h (61,871 s), about 10 minutes per snapshot for the middle ones and 17-68 minutes for most of the later ones. The NAS's RAID parity scrub ran from 23:00 on 2026-11-30 to 00:47 on 2026-12-01, inside the run. Snapshots 49-52 (25-42 minutes each) overlap it, but 53 and 54 (28 and 68 minutes) began after it.
+Stop after milestone 1 if the NAS saving is too small. One full `fsck_apfs -n` on the copy took 17.2 h (61,871 s) before its repair and 15.9 h (57,191 s) after it, about 10 minutes per snapshot for the middle ones and 17-68 minutes for most of the later ones. The NAS's RAID parity scrub ran from 23:00 on 2026-11-30 to 00:47 on 2026-12-01, inside the run. Snapshots 49-52 (25-42 minutes each) overlap it, but 53 and 54 (28 and 68 minutes) began after it.
 
 Estimates come from [FEASIBILITY.md](../FEASIBILITY.md) and are unmeasured.
 
@@ -223,7 +223,7 @@ The full `fsck_apfs -n` on the unedited copy (2026-11-30 to 2026-12-01) exited 8
 
 Consequences:
 
-1. A rebuild of this kind of leaf is clean on a small fixture, and `fsck_apfs -y` is not a repair there; see [spike/repair](../spike/repair/README.md). "`fsck_apfs` exits 0" cannot be the pass rule on this volume until then. Either the damage is repaired first on a copy, or the rule becomes "same errors as the unedited baseline". The second hides any new fault behind the first: `fsck_apfs` skipped checks after it, and never verified allocation.
+1. A rebuild of this kind of leaf is clean on a small fixture, and `fsck_apfs -y` is not a repair there; see [spike/repair](../spike/repair/README.md). The rebuilt block was written to the copy on 2026-12-01, and the next full `fsck_apfs -n` exited 0 with no problem lines. On the repaired copy the pass rule is "`fsck_apfs` exits 0". The original is still damaged and would still fail it. Either the damage is repaired first on a copy, or the rule becomes "same errors as the unedited baseline". The second hides any new fault behind the first: `fsck_apfs` skipped checks after it, and never verified allocation.
 2. Time Machine's full verification uses the same exit status. On this volume it would be expected to fail (inference, not run), and `backupd` contains `Deleting diskimage which failed backup verification`. Do not run `tmutil verifybackups` on the original.
 3. A thinning that deletes the folder may reach the bad node. What Time Machine does then is unknown.
 

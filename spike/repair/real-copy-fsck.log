@@ -1,0 +1,83 @@
+** Checking the container superblock.
+   Checking the checkpoint with transaction ID 3465164.
+** Checking the space manager.
+** Checking the space manager free queue trees.
+** Checking the object map.
+** Checking volume /dev/rdisk8s1.
+** Checking the APFS volume superblock.
+   The volume Backups of Dunkin' Idaho (6) was formatted by newfs_apfs (2236.120.10.0.1) and last modified by apfs_kext (3288.41.1).
+** Checking the object map.
+** Checking the snapshot metadata tree.
+** Checking the snapshot metadata.
+** Checking snapshot 1 of 65 (com.apple.TimeMachine.2024-07-24-104929.backup, transaction ID 8004)
+** Checking snapshot 2 of 65 (com.apple.TimeMachine.2024-07-31-151322.backup, transaction ID 19188)
+** Checking snapshot 3 of 65 (com.apple.TimeMachine.2024-08-07-050223.backup, transaction ID 94828)
+** Checking snapshot 4 of 65 (com.apple.TimeMachine.2024-08-13-205349.backup, transaction ID 165458)
+** Checking snapshot 5 of 65 (com.apple.TimeMachine.2024-08-21-064443.backup, transaction ID 207704)
+** Checking snapshot 6 of 65 (com.apple.TimeMachine.2024-08-28-162335.backup, transaction ID 318407)
+** Checking snapshot 7 of 65 (com.apple.TimeMachine.2024-09-09-113824.backup, transaction ID 353905)
+** Checking snapshot 8 of 65 (com.apple.TimeMachine.2024-09-16-220143.backup, transaction ID 398742)
+** Checking snapshot 9 of 65 (com.apple.TimeMachine.2024-09-23-135904.backup, transaction ID 464623)
+** Checking snapshot 10 of 65 (com.apple.TimeMachine.2024-10-02-132120.backup, transaction ID 488517)
+** Checking snapshot 11 of 65 (com.apple.TimeMachine.2024-11-27-231451.backup, transaction ID 524119)
+** Checking snapshot 12 of 65 (com.apple.TimeMachine.2024-12-04-131402.backup, transaction ID 579852)
+** Checking snapshot 13 of 65 (com.apple.TimeMachine.2024-12-11-052955.backup, transaction ID 643361)
+** Checking snapshot 14 of 65 (com.apple.TimeMachine.2024-12-18-001317.backup, transaction ID 712035)
+** Checking snapshot 15 of 65 (com.apple.TimeMachine.2024-12-25-024143.backup, transaction ID 751891)
+** Checking snapshot 16 of 65 (com.apple.TimeMachine.2025-01-01-032404.backup, transaction ID 789128)
+** Checking snapshot 17 of 65 (com.apple.TimeMachine.2025-01-08-051011.backup, transaction ID 818192)
+** Checking snapshot 18 of 65 (com.apple.TimeMachine.2025-01-15-074647.backup, transaction ID 870029)
+** Checking snapshot 19 of 65 (com.apple.TimeMachine.2025-01-22-002758.backup, transaction ID 942433)
+** Checking snapshot 20 of 65 (com.apple.TimeMachine.2025-01-28-181007.backup, transaction ID 1004588)
+** Checking snapshot 21 of 65 (com.apple.TimeMachine.2025-02-04-074513.backup, transaction ID 1086161)
+** Checking snapshot 22 of 65 (com.apple.TimeMachine.2025-02-11-143907.backup, transaction ID 1112106)
+** Checking snapshot 23 of 65 (com.apple.TimeMachine.2025-02-18-060311.backup, transaction ID 1190516)
+** Checking snapshot 24 of 65 (com.apple.TimeMachine.2025-02-25-151644.backup, transaction ID 1278860)
+** Checking snapshot 25 of 65 (com.apple.TimeMachine.2025-03-08-194815.backup, transaction ID 1368715)
+** Checking snapshot 26 of 65 (com.apple.TimeMachine.2025-03-15-205426.backup, transaction ID 1378553)
+** Checking snapshot 27 of 65 (com.apple.TimeMachine.2025-03-22-132502.backup, transaction ID 1386319)
+** Checking snapshot 28 of 65 (com.apple.TimeMachine.2025-03-29-224439.backup, transaction ID 1398769)
+** Checking snapshot 29 of 65 (com.apple.TimeMachine.2025-04-16-234147.backup, transaction ID 1422503)
+** Checking snapshot 30 of 65 (com.apple.TimeMachine.2025-05-01-031213.backup, transaction ID 1468288)
+** Checking snapshot 31 of 65 (com.apple.TimeMachine.2025-05-15-055954.backup, transaction ID 1513868)
+** Checking snapshot 32 of 65 (com.apple.TimeMachine.2025-05-24-172922.backup, transaction ID 1544005)
+** Checking snapshot 33 of 65 (com.apple.TimeMachine.2025-06-01-095348.backup, transaction ID 1551534)
+** Checking snapshot 34 of 65 (com.apple.TimeMachine.2025-06-16-151228.backup, transaction ID 1571331)
+** Checking snapshot 35 of 65 (com.apple.TimeMachine.2025-07-01-103536.backup, transaction ID 1599829)
+** Checking snapshot 36 of 65 (com.apple.TimeMachine.2025-07-15-225450.backup, transaction ID 1631193)
+** Checking snapshot 37 of 65 (com.apple.TimeMachine.2025-07-23-164544.backup, transaction ID 1635476)
+** Checking snapshot 38 of 65 (com.apple.TimeMachine.2025-07-30-162232.backup, transaction ID 1641424)
+** Checking snapshot 39 of 65 (com.apple.TimeMachine.2025-08-27-104852.backup, transaction ID 1675340)
+** Checking snapshot 40 of 65 (com.apple.TimeMachine.2025-09-12-161608.backup, transaction ID 1721212)
+** Checking snapshot 41 of 65 (com.apple.TimeMachine.2025-09-30-020100.backup, transaction ID 1780733)
+** Checking snapshot 42 of 65 (com.apple.TimeMachine.2025-10-14-171954.backup, transaction ID 1856221)
+** Checking snapshot 43 of 65 (com.apple.TimeMachine.2025-10-30-004410.backup, transaction ID 1926276)
+** Checking snapshot 44 of 65 (com.apple.TimeMachine.2025-11-12-174826.backup, transaction ID 2012047)
+** Checking snapshot 45 of 65 (com.apple.TimeMachine.2025-11-20-023644.backup, transaction ID 2026919)
+** Checking snapshot 46 of 65 (com.apple.TimeMachine.2025-11-26-154909.backup, transaction ID 2040583)
+** Checking snapshot 47 of 65 (com.apple.TimeMachine.2025-12-03-180141.backup, transaction ID 2051326)
+** Checking snapshot 48 of 65 (com.apple.TimeMachine.2025-12-15-145513.backup, transaction ID 2076644)
+** Checking snapshot 49 of 65 (com.apple.TimeMachine.2025-12-23-102857.backup, transaction ID 2090812)
+** Checking snapshot 50 of 65 (com.apple.TimeMachine.2025-12-30-144502.backup, transaction ID 2103466)
+** Checking snapshot 51 of 65 (com.apple.TimeMachine.2026-01-06-103337.backup, transaction ID 2113099)
+** Checking snapshot 52 of 65 (com.apple.TimeMachine.2026-01-14-004146.backup, transaction ID 2129611)
+** Checking snapshot 53 of 65 (com.apple.TimeMachine.2026-02-26-204622.backup, transaction ID 2645704)
+** Checking snapshot 54 of 65 (com.apple.TimeMachine.2026-08-06-003136.backup, transaction ID 3318793)
+** Checking snapshot 55 of 65 (com.apple.TimeMachine.2026-08-13-122002.backup, transaction ID 3330348)
+** Checking snapshot 56 of 65 (com.apple.TimeMachine.2026-08-20-045612.backup, transaction ID 3339546)
+** Checking snapshot 57 of 65 (com.apple.TimeMachine.2026-08-27-185649.backup, transaction ID 3345705)
+** Checking snapshot 58 of 65 (com.apple.TimeMachine.2026-09-04-093009.backup, transaction ID 3354553)
+** Checking snapshot 59 of 65 (com.apple.TimeMachine.2026-09-11-095716.backup, transaction ID 3365715)
+** Checking snapshot 60 of 65 (com.apple.TimeMachine.2026-10-25-034955.backup, transaction ID 3435163)
+** Checking snapshot 61 of 65 (com.apple.TimeMachine.2026-11-23-211121.backup, transaction ID 3457227)
+** Checking snapshot 62 of 65 (com.apple.TimeMachine.2026-11-28-202932.backup, transaction ID 3461925)
+** Checking snapshot 63 of 65 (com.apple.TimeMachine.2026-11-29-094810.backup, transaction ID 3463153)
+** Checking snapshot 64 of 65 (com.apple.TimeMachine.2026-11-29-110418.backup, transaction ID 3463574)
+** Checking snapshot 65 of 65 (com.apple.TimeMachine.2026-11-30-091355.backup, transaction ID 3465157)
+** Checking the fsroot tree.
+** Checking the extent ref tree.
+** Verifying volume object map space.
+** The volume /dev/rdisk8s1 with UUID DFC99BFA-C7B9-4666-9AEF-18CB84B35E1B appears to be OK.
+** Verifying allocated space.
+** The container /dev/rdisk8 appears to be OK.
+rc=0
