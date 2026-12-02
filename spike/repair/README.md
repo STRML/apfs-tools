@@ -46,6 +46,21 @@ The copy is not trusted yet. No new Time Machine backup has run on it, and a gue
 
 So a backup onto the copy needs the guest to mount the NAS share itself, or Sam's Mac to use the copy.
 
-- Only the directory-entry case was rebuilt. Not tested: the 64-entry mixed leaf, and a Time Machine cycle on any rebuilt image, fixture or real copy.
+### One backup on a second copy
+
+A second reflink copy went into its own NAS share, `tm-test`, with its own user. Guest `tmt1` mounted that share over SMB, and the image password went into the guest's System keychain. `tmutil inheritbackup` on the bundle path renamed the bundle to the guest's name and took about 18 minutes. Then `tmutil startbackup --block` ran on 2026-12-02.
+
+| Step | Result |
+|---|---|
+| Pre-mount check by backupd | `fsck_apfs -q -x` exit 0 |
+| Backup | succeeded, 21.1 MB, snapshot `2026-12-02-172411` |
+| Cleanup by backupd | deleted `2026-11-26-074705.interrupted` and `2026-11-30-091355.previous`; the second took 90 minutes |
+| Thinning | removed `2026-11-29-094810` and `2026-11-29-110418` |
+| Snapshots | 65 before, 64 after |
+| Block 498927471 | still holds the rebuilt node |
+
+The full read-only `fsck_apfs -n` on the backed-up copy started at 19:01 UTC.
+
+- Only the directory-entry case was rebuilt. Not tested: the 64-entry mixed leaf, and a Time Machine restore of a file from the rebuilt image.
 
 Logs are in this folder. `rebuild.py` reads the fixture original only to compare; the rebuild itself uses the damaged image.
