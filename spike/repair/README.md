@@ -61,6 +61,6 @@ A second reflink copy went into its own NAS share, `tm-test`, with its own user.
 
 The full read-only `fsck_apfs -n` on the backed-up copy started at 19:01 UTC.
 
-- Only the directory-entry case was rebuilt. Not tested: the 64-entry mixed leaf, and a Time Machine restore of a file from the rebuilt image.
+- Only the directory-entry case was rebuilt. Not tested: the 64-entry mixed leaf.
 
 Logs are in this folder. `rebuild.py` reads the fixture original only to compare; the rebuild itself uses the damaged image.
