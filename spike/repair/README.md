@@ -35,7 +35,16 @@ Read-only checks in the guest after `fsck_apfs` (2026-12-02):
 | Git pack files, SHA-256 against the Mac's copies | 52 equal, 0 different (26 from snapshot 1 of 2024-07-24, 26 from snapshot 65); 14 skipped because the Mac's copy is gone or changed size; 0.89 GB read |
 | `tmutil restore` of one pack file from snapshot 1 | exit 0, hash equal |
 
-The copy is not trusted yet. No new Time Machine backup has run on it.
+The copy is not trusted yet. No new Time Machine backup has run on it, and a guest cannot reach it the way Time Machine needs. A rehearsal in a fresh guest on the gate 1d fixture (an encrypted bundle another guest made), reached through the Tart shared folder like the real copy, found:
+
+| Attempt | Result |
+|---|---|
+| `tmutil setdestination -a` on the attached bundle's mounted volume | refused: "Operation not supported (error 45)" |
+| `tmutil inheritbackup` on that mounted volume | "Successfully inherited machine store" |
+| `tmutil inheritbackup` on the bundle path | hung over 10 minutes in the disk image service; stopped |
+| The guest's own SMB server sharing the shared folder | refused: `mount_smbfs` "Invalid argument"; the same server shares a folder on the guest's disk |
+
+So a backup onto the copy needs the guest to mount the NAS share itself, or Sam's Mac to use the copy.
 
 - Only the directory-entry case was rebuilt. Not tested: the 64-entry mixed leaf, and a Time Machine cycle on any rebuilt image, fixture or real copy.
 
