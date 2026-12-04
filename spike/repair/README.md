@@ -59,7 +59,14 @@ A second reflink copy went into its own NAS share, `tm-test`, with its own user.
 | Snapshots | 65 before, 64 after |
 | Block 498927471 | still holds the rebuilt node |
 
-The full read-only `fsck_apfs -n` on the backed-up copy started at 19:01 UTC.
+Post-backup read-only verification ran in guest `tmt1` with 64 GB RAM, reading the `tm-test` share read-only from the host over VirtioFS with `kern.maxvnodes=12000`. (An initial in-guest SMB run was stopped at snapshot 33 after 18.6 h, and an uncapped 64 GB VirtioFS run hit `EMFILE` at snapshot 53 when the host virtualization service reached 32,768 open band file descriptors.)
+
+| Check | Result |
+|---|---|
+| Kernel lookup of folder `55593475` after cleanup | Absent from live and snapshot 64 (`2026-12-02-172411`), confirming APFS traversed the rebuilt leaf and unlinked `DE6D276D-...` during `.interrupted` cleanup. In surviving snapshots `2026-11-28-202932` and `2026-11-30-091355`, folder `55593475` lists all 3 children, and `DE6D276D-...` resolves to inode `48262764` and reads |
+| `tmutil restore` after thinning | Exit 0 and matching SHA-256 (`ba5c3c50…`) for one git pack file from both snapshot 1 (`2024-07-24`) and surviving post-repair snapshot 63 (`2026-11-30`) |
+| `fsck_apfs -n -S -c` (2026-12-03, 1,132 s) | Exit 0, 0 problem lines across the container, space manager, volume object map, live fsroot, extent ref tree, and allocated space |
+| `fsck_apfs -n -c`, full run, 2026-12-03 22:19 to 2026-12-04 15:33 EST (62,056 s) | Exit 0. Checked all 64 snapshots, both deleted-snapshot residual states from thinning, the fsroot and extent ref trees, and allocated space, with 0 lines matching `warning`, `error`, `invalid`, or `corrupt`. Volume and container "appear to be OK" ([tm-backup-fsck.log](tm-backup-fsck.log)) |
 
 - Only the directory-entry case was rebuilt. Not tested: the 64-entry mixed leaf.
 
