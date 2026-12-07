@@ -1,0 +1,294 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 420" width="1280" height="420" role="img" aria-label="apfs-tools: Offline APFS snapshot repair, analysis, and pruning">
+  <defs>
+    <!-- Base obsidian card gradient -->
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#070b14"/>
+      <stop offset="52%" stop-color="#0c1222"/>
+      <stop offset="100%" stop-color="#080d18"/>
+    </linearGradient>
+
+    <!-- Ambient glow orbs -->
+    <radialGradient id="glowCyan" cx="72%" cy="38%" r="42%">
+      <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.22"/>
+      <stop offset="55%" stop-color="#38bdf8" stop-opacity="0.05"/>
+      <stop offset="100%" stop-color="#38bdf8" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glowEmerald" cx="81%" cy="67%" r="30%">
+      <stop offset="0%" stop-color="#34d399" stop-opacity="0.28"/>
+      <stop offset="50%" stop-color="#fbbf24" stop-opacity="0.09"/>
+      <stop offset="100%" stop-color="#34d399" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glowViolet" cx="56%" cy="22%" r="36%">
+      <stop offset="0%" stop-color="#8b5cf6" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="#8b5cf6" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glowLeft" cx="14%" cy="50%" r="35%">
+      <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.10"/>
+      <stop offset="100%" stop-color="#38bdf8" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Title gradient -->
+    <linearGradient id="titleGrad" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#f8fafc"/>
+      <stop offset="68%" stop-color="#e2e8f0"/>
+      <stop offset="100%" stop-color="#7dd3fc"/>
+    </linearGradient>
+
+    <!-- Accent bar gradient -->
+    <linearGradient id="accentBar" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#38bdf8"/>
+      <stop offset="55%" stop-color="#818cf8"/>
+      <stop offset="100%" stop-color="#34d399"/>
+    </linearGradient>
+
+    <!-- Snapshot glass plane gradients -->
+    <linearGradient id="planeBack" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#1e293b" stop-opacity="0.52"/>
+      <stop offset="100%" stop-color="#0f172a" stop-opacity="0.25"/>
+    </linearGradient>
+    <linearGradient id="planeMid" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#1e3a5f" stop-opacity="0.46"/>
+      <stop offset="100%" stop-color="#0f172a" stop-opacity="0.22"/>
+    </linearGradient>
+    <linearGradient id="planeFront" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0ea5e9" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#1e1b4b" stop-opacity="0.18"/>
+    </linearGradient>
+
+    <!-- Edge connector gradients -->
+    <linearGradient id="edgeCyan" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#a78bfa" stop-opacity="0.9"/>
+      <stop offset="100%" stop-color="#38bdf8" stop-opacity="0.85"/>
+    </linearGradient>
+    <linearGradient id="edgeRepair" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#38bdf8"/>
+      <stop offset="55%" stop-color="#34d399"/>
+      <stop offset="100%" stop-color="#fbbf24"/>
+    </linearGradient>
+
+    <!-- Repaired 4 KiB block cube faces -->
+    <linearGradient id="cubeTop" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#6ee7b7"/>
+      <stop offset="100%" stop-color="#fbbf24"/>
+    </linearGradient>
+    <linearGradient id="cubeLeft" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#10b981"/>
+      <stop offset="100%" stop-color="#047857"/>
+    </linearGradient>
+    <linearGradient id="cubeRight" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#f59e0b"/>
+      <stop offset="100%" stop-color="#b45309"/>
+    </linearGradient>
+
+    <!-- Normal APFS node cube faces -->
+    <linearGradient id="nodeTop" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#7dd3fc"/>
+      <stop offset="100%" stop-color="#818cf8"/>
+    </linearGradient>
+    <linearGradient id="nodeLeft" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#0284c7"/>
+      <stop offset="100%" stop-color="#1e3a8a"/>
+    </linearGradient>
+    <linearGradient id="nodeRight" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#4f46e5"/>
+      <stop offset="100%" stop-color="#312e81"/>
+    </linearGradient>
+
+    <!-- Glow filters -->
+    <filter id="softGlow" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="6" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+    <filter id="strongGlow" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="12" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+
+    <!-- Fine technical blueprint grid -->
+    <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse">
+      <path d="M 32 0 L 0 0 0 32" fill="none" stroke="#94a3b8" stroke-opacity="0.055" stroke-width="1"/>
+    </pattern>
+    <pattern id="gridMajor" width="128" height="128" patternUnits="userSpaceOnUse">
+      <path d="M 128 0 L 0 0 0 128" fill="none" stroke="#38bdf8" stroke-opacity="0.08" stroke-width="1"/>
+    </pattern>
+
+    <!-- Clip rounded card -->
+    <clipPath id="cardClip">
+      <rect x="0" y="0" width="1280" height="420" rx="18"/>
+    </clipPath>
+  </defs>
+
+  <g clip-path="url(#cardClip)">
+    <!-- Background -->
+    <rect width="1280" height="420" fill="url(#bg)"/>
+    <rect width="1280" height="420" fill="url(#grid)"/>
+    <rect width="1280" height="420" fill="url(#gridMajor)"/>
+    <rect width="1280" height="420" fill="url(#glowCyan)"/>
+    <rect width="1280" height="420" fill="url(#glowViolet)"/>
+    <rect width="1280" height="420" fill="url(#glowEmerald)"/>
+    <rect width="1280" height="420" fill="url(#glowLeft)"/>
+
+    <!-- Subtle top edge highlight -->
+    <rect x="0" y="0" width="1280" height="2" fill="url(#accentBar)" opacity="0.85"/>
+
+    <!-- Faint background hex stream (editorial hardware texture) -->
+    <g font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11" fill="#64748b" opacity="0.22">
+      <text x="64" y="42">4E 58 53 42  00 10 00 00  00 00 00 00  00 34 F6 9C</text>
+      <text x="64" y="394">oid 0x01165657 · bt_key_count OK · fletcher64 0x9A4E...C102 · extentref delta 0</text>
+      <text x="1216" y="394" text-anchor="end">NXSB · OMAP · FSROOT · 4096 B</text>
+    </g>
+
+    <!-- ==================== RIGHT SIDE: ISOMETRIC APFS SNAPSHOT B-TREE ==================== -->
+    <g transform="translate(555, 22)">
+      <!-- Three stacked translucent isometric snapshot planes (back to front) -->
+      <!-- Plane 3 (oldest snapshot, top-back) -->
+      <polygon points="330,36 595,104 330,172 65,104" fill="url(#planeBack)" stroke="#64748b" stroke-opacity="0.30" stroke-width="1"/>
+      <text x="606" y="108" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" fill="#94a3b8" opacity="0.72" text-anchor="start">SNAP 63</text>
+
+      <!-- Plane 2 (middle snapshot) -->
+      <polygon points="330,116 604,186 330,256 56,186" fill="url(#planeMid)" stroke="#818cf8" stroke-opacity="0.38" stroke-width="1.1"/>
+      <text x="614" y="190" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" fill="#a5b4fc" opacity="0.82" text-anchor="start">SNAP 64</text>
+
+      <!-- Plane 1 (live / latest snapshot, front) -->
+      <polygon points="330,198 612,272 330,346 48,272" fill="url(#planeFront)" stroke="#38bdf8" stroke-opacity="0.50" stroke-width="1.25"/>
+      <text x="622" y="276" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" font-weight="600" fill="#7dd3fc" opacity="0.95" text-anchor="start">LIVE · S65</text>
+
+      <!-- Vertical shared CoW reference beams through snapshot planes -->
+      <g stroke="#38bdf8" stroke-opacity="0.22" stroke-width="1" stroke-dasharray="3 4">
+        <line x1="330" y1="84" x2="330" y2="262"/>
+        <line x1="215" y1="138" x2="215" y2="278"/>
+        <line x1="445" y1="138" x2="445" y2="278"/>
+      </g>
+
+      <!-- B-tree glowing paths -->
+      <g fill="none" stroke-linecap="round">
+        <!-- Root -> Mid-left & Mid-right -->
+        <path d="M 330 88 C 330 130, 215 128, 215 170" stroke="url(#edgeCyan)" stroke-width="2.2" opacity="0.85"/>
+        <path d="M 330 88 C 330 130, 445 128, 445 170" stroke="url(#edgeCyan)" stroke-width="2.2" opacity="0.92"/>
+        <!-- Mid-left -> leaves -->
+        <path d="M 215 190 C 215 225, 138 228, 138 262" stroke="#38bdf8" stroke-opacity="0.55" stroke-width="1.7"/>
+        <path d="M 215 190 C 215 225, 255 228, 255 276" stroke="#38bdf8" stroke-opacity="0.65" stroke-width="1.8"/>
+        <!-- Mid-right -> normal leaf & REPAIRED leaf -->
+        <path d="M 445 190 C 445 225, 368 228, 368 276" stroke="#818cf8" stroke-opacity="0.65" stroke-width="1.8"/>
+        <path d="M 445 190 C 445 226, 488 222, 488 256" stroke="url(#edgeRepair)" stroke-width="3" filter="url(#softGlow)"/>
+      </g>
+
+      <!-- ROOT NODE (NXSB / fsroot) isometric cube at (330, 74) -->
+      <g transform="translate(330, 74)" filter="url(#softGlow)">
+        <polygon points="0,-18 24,-6 0,6 -24,-6" fill="url(#nodeTop)"/>
+        <polygon points="-24,-6 0,6 0,24 -24,12" fill="url(#nodeLeft)"/>
+        <polygon points="24,-6 0,6 0,24 24,12" fill="url(#nodeRight)"/>
+        <polygon points="0,-18 24,-6 0,6 -24,-6" fill="none" stroke="#e0f2fe" stroke-opacity="0.8" stroke-width="1"/>
+      </g>
+      <text x="330" y="47" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" font-weight="600" fill="#bae6fd" text-anchor="middle" letter-spacing="1.2">FSROOT</text>
+
+      <!-- MID-LEFT INDEX NODE at (215, 174) -->
+      <g transform="translate(215, 174)">
+        <polygon points="0,-13 18,-4 0,5 -18,-4" fill="url(#nodeTop)" opacity="0.9"/>
+        <polygon points="-18,-4 0,5 0,18 -18,9" fill="url(#nodeLeft)" opacity="0.9"/>
+        <polygon points="18,-4 0,5 0,18 18,9" fill="url(#nodeRight)" opacity="0.9"/>
+      </g>
+
+      <!-- MID-RIGHT INDEX NODE (parent of repaired leaf) at (445, 174) -->
+      <g transform="translate(445, 174)" filter="url(#softGlow)">
+        <polygon points="0,-13 18,-4 0,5 -18,-4" fill="url(#nodeTop)"/>
+        <polygon points="-18,-4 0,5 0,18 -18,9" fill="url(#nodeLeft)"/>
+        <polygon points="18,-4 0,5 0,18 18,9" fill="url(#nodeRight)"/>
+        <polygon points="0,-13 18,-4 0,5 -18,-4" fill="none" stroke="#e0f2fe" stroke-opacity="0.7" stroke-width="0.9"/>
+      </g>
+
+      <!-- LEAF 1 (normal) at (138, 266) -->
+      <g transform="translate(138, 266)" opacity="0.75">
+        <polygon points="0,-10 14,-3 0,4 -14,-3" fill="url(#nodeTop)"/>
+        <polygon points="-14,-3 0,4 0,14 -14,7" fill="url(#nodeLeft)"/>
+        <polygon points="14,-3 0,4 0,14 14,7" fill="url(#nodeRight)"/>
+      </g>
+
+      <!-- LEAF 2 (normal) at (255, 282) -->
+      <g transform="translate(255, 282)" opacity="0.82">
+        <polygon points="0,-10 14,-3 0,4 -14,-3" fill="url(#nodeTop)"/>
+        <polygon points="-14,-3 0,4 0,14 -14,7" fill="url(#nodeLeft)"/>
+        <polygon points="14,-3 0,4 0,14 14,7" fill="url(#nodeRight)"/>
+      </g>
+
+      <!-- LEAF 3 (normal) at (368, 282) -->
+      <g transform="translate(368, 282)" opacity="0.85">
+        <polygon points="0,-10 14,-3 0,4 -14,-3" fill="url(#nodeTop)"/>
+        <polygon points="-14,-3 0,4 0,14 -14,7" fill="url(#nodeLeft)"/>
+        <polygon points="14,-3 0,4 0,14 14,7" fill="url(#nodeRight)"/>
+      </g>
+
+      <!-- TARGET SOCKET ON PLANE 1 (where the repaired 4 KiB block locks in) -->
+      <polygon points="488,274 516,288 488,302 460,288" fill="#34d399" fill-opacity="0.16" stroke="#34d399" stroke-width="1.3" stroke-dasharray="4 3"/>
+
+      <!-- REPAIRED 4 KiB DREC LEAF BLOCK snapping into place at (488, 262) -->
+      <g transform="translate(488, 262)" filter="url(#strongGlow)">
+        <polygon points="0,-16 24,-4 0,8 -24,-4" fill="url(#cubeTop)"/>
+        <polygon points="-24,-4 0,8 0,24 -24,12" fill="url(#cubeLeft)"/>
+        <polygon points="24,-4 0,8 0,24 24,12" fill="url(#cubeRight)"/>
+        <polygon points="0,-16 24,-4 0,8 -24,-4" fill="none" stroke="#fef3c7" stroke-width="1.2"/>
+      </g>
+
+      <!-- Subtle precision sparks around repaired block -->
+      <g fill="#fde68a">
+        <circle cx="523" cy="242" r="2.2" opacity="0.9"/>
+        <circle cx="452" cy="248" r="1.8" opacity="0.8"/>
+        <circle cx="516" cy="285" r="1.5" opacity="0.75"/>
+        <circle cx="468" cy="233" r="1.3" opacity="0.65"/>
+      </g>
+
+      <!-- Callout pill for repaired leaf -->
+      <g transform="translate(488, 326)">
+        <rect x="-90" y="-12.5" width="180" height="25" rx="12.5" fill="#06281e" fill-opacity="0.94" stroke="#34d399" stroke-opacity="0.80" stroke-width="1"/>
+        <circle cx="-74" cy="0" r="3.5" fill="#34d399"/>
+        <text x="8" y="4" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" font-weight="600" fill="#a7f3d0" text-anchor="middle">4 KiB LEAF · CKSUM OK</text>
+      </g>
+    </g>
+
+    <!-- ==================== LEFT SIDE: TYPOGRAPHY & BADGES ==================== -->
+    <g transform="translate(64, 0)">
+      <!-- Eyebrow tag -->
+      <g transform="translate(0, 102)">
+        <rect x="0" y="-15" width="198" height="24" rx="12" fill="#0f172a" stroke="#38bdf8" stroke-opacity="0.45" stroke-width="1"/>
+        <circle cx="15" cy="-3" r="3.5" fill="#38bdf8"/>
+        <text x="27" y="1" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="600" fill="#7dd3fc" letter-spacing="1.2">MACOS · TIME MACHINE</text>
+      </g>
+
+      <!-- Main title -->
+      <text x="0" y="192" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="78" font-weight="800" letter-spacing="-2.4" fill="url(#titleGrad)">apfs-tools</text>
+
+      <!-- Gradient rule -->
+      <rect x="2" y="214" width="132" height="3.5" rx="1.75" fill="url(#accentBar)"/>
+
+      <!-- Subtitle -->
+      <text x="2" y="254" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Inter, sans-serif" font-size="19.5" font-weight="400" fill="#cbd5e1">Offline APFS snapshot toolkit for multi-TB backups.</text>
+
+      <!-- Three capability pills -->
+      <g transform="translate(0, 294)" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12" font-weight="600" letter-spacing="1">
+        <!-- REPAIR -->
+        <rect x="0" y="0" width="114" height="34" rx="8" fill="#052e23" stroke="#34d399" stroke-opacity="0.6" stroke-width="1.1"/>
+        <circle cx="17" cy="17" r="3.5" fill="#34d399"/>
+        <text x="65" y="21.5" fill="#a7f3d0" text-anchor="middle">REPAIR</text>
+
+        <!-- ANALYZE -->
+        <rect x="128" y="0" width="124" height="34" rx="8" fill="#0b243c" stroke="#38bdf8" stroke-opacity="0.6" stroke-width="1.1"/>
+        <circle cx="145" cy="17" r="3.5" fill="#38bdf8"/>
+        <text x="198" y="21.5" fill="#bae6fd" text-anchor="middle">ANALYZE</text>
+
+        <!-- PRUNE -->
+        <rect x="266" y="0" width="110" height="34" rx="8" fill="#1f163b" stroke="#a78bfa" stroke-opacity="0.6" stroke-width="1.1"/>
+        <circle cx="283" cy="17" r="3.5" fill="#a78bfa"/>
+        <text x="328" y="21.5" fill="#ddd6fe" text-anchor="middle">PRUNE</text>
+      </g>
+    </g>
+
+    <!-- Crisp subtle outer border -->
+    <rect x="0.75" y="0.75" width="1278.5" height="418.5" rx="17.5" fill="none" stroke="#94a3b8" stroke-opacity="0.18" stroke-width="1.5"/>
+  </g>
+</svg>

@@ -1,3 +1,5 @@
+![apfs-tools](assets/header.svg)
+
 # apfs-tools
 
 Offline tools for inspecting, measuring, repairing, and (WIP) pruning APFS Time Machine backup snapshots.
