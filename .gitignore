@@ -1,2 +1,5 @@
 /analyzer/target/
 /analyzer/.cargo-local/
+
+__pycache__/
+*.py[cod]
