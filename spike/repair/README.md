@@ -35,7 +35,7 @@ Read-only checks in the guest after `fsck_apfs` (2026-12-02):
 | Git pack files, SHA-256 against the Mac's copies | 52 equal, 0 different (26 from snapshot 1 of 2024-07-24, 26 from snapshot 65); 14 skipped because the Mac's copy is gone or changed size; 0.89 GB read |
 | `tmutil restore` of one pack file from snapshot 1 | exit 0, hash equal |
 
-The copy is not trusted yet. No new Time Machine backup has run on it, and a guest cannot reach it the way Time Machine needs. A rehearsal in a fresh guest on the gate 1d fixture (an encrypted bundle another guest made), reached through the Tart shared folder like the real copy, found:
+At that point, no new Time Machine backup had run on the copy yet, and a guest cannot reach it the way Time Machine needs. A rehearsal in a fresh guest on the gate 1d fixture (an encrypted bundle another guest made), reached through the Tart shared folder like the real copy, found:
 
 | Attempt | Result |
 |---|---|
@@ -67,6 +67,20 @@ Post-backup read-only verification ran in guest `tmt1` with 64 GB RAM, reading t
 | `tmutil restore` after thinning | Exit 0 and matching SHA-256 (`ba5c3c50…`) for one git pack file from both snapshot 1 (`2024-07-24`) and surviving post-repair snapshot 63 (`2026-11-30`) |
 | `fsck_apfs -n -S -c` (2026-12-03, 1,132 s) | Exit 0, 0 problem lines across the container, space manager, volume object map, live fsroot, extent ref tree, and allocated space |
 | `fsck_apfs -n -c`, full run, 2026-12-03 22:19 to 2026-12-04 15:33 EST (62,056 s) | Exit 0. Checked all 64 snapshots, both deleted-snapshot residual states from thinning, the fsroot and extent ref trees, and allocated space, with 0 lines matching `warning`, `error`, `invalid`, or `corrupt`. Volume and container "appear to be OK" ([tm-backup-fsck.log](tm-backup-fsck.log)) |
+
+### Live Mac cutover and verification
+
+On 2026-12-05, `prune-copy.sparsebundle` was swapped into the live Time Machine path (`/volume1/Time Machine - Personal/Dunkin' Idaho.sparsebundle`), moving the untouched original into `apfs-prune/Dunkin' Idaho.original-2026-11-30.sparsebundle`.
+
+| Check | Result |
+|---|---|
+| Supervised Mac backup #1 (2026-12-05, ~6 h) | Exit 0. Copied 319.7 GB, created `2026-12-05-063018.backup`, cleaned up `2026-11-30-091355.previous`, thinned `2026-11-29-094810` and `2026-11-29-110418`, `FULLFSYNC` succeeded |
+| Automatic Mac backup #2 (2026-12-06, 38 min) | `Backup succeeded` after re-enabling Time Machine |
+| Live `tmutil restore` spot check (2026-12-06) | 5 of 5 files across old and recent snapshots matched the Mac byte-for-byte by SHA-256 |
+| Native `HealthCheckFsck` (`fsck_apfs -n -x`, 2026-12-06 09:59 to 16:19 EST, 6h 20m) | Exit 0 (`fsck succeeded with termination status: 0`), health check state changed to `1` |
+| Automatic Mac backup #3 (2026-12-06, 54 min) | `Backup succeeded` immediately after `HealthCheckFsck` (65 backups) |
+
+On 2026-12-07, after three clean backups and Apple's full health check passed, the archived original bundle was deleted from the NAS.
 
 - Only the directory-entry case was rebuilt. Not tested: the 64-entry mixed leaf.
 
