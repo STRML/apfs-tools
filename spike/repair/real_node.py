@@ -136,5 +136,5 @@ body=bytearray(BS); struct.pack_into('<QQII',body,8,BAD,3459126,3,0xe); struct.p
 tl=64; free=BS-56-tl-len(k)-len(val); struct.pack_into('<HHHHHHHH',body,40,0,tl,len(k),free,0xffff,0,0xffff,0)
 body[56:64]=struct.pack('<HHHH',0,len(k),len(val),len(val)); body[56+tl:56+tl+len(k)]=k; body[BS-len(val):]=val
 struct.pack_into('<Q',body,0,cks(bytes(body))); n=bytes(body); assert cks(n)==U('Q',n,0)[0]
-lv,ee=ent(n); print('rebuilt node decodes',lv,len(ee),ee[0][0]==PK); open('/private/tmp/claude-501/-Users-samuelreed-git-oss-apfs-snapshot-prune/09451f09-d133-4a4c-9148-5768171a9042/scratchpad/rebuilt-real.bin','wb').write(n)
+lv,ee=ent(n); print('rebuilt node decodes',lv,len(ee),ee[0][0]==PK); open('/tmp/rebuilt-real.bin','wb').write(n)
 rb=rd(0); print('would replace block',498927471,'oid',hex(BAD),'xid',3459126,'on disk now stored cksum',hex(U('Q',rd(498927471),0)[0]))
