@@ -3,12 +3,27 @@ use crate::tree::{mapping, omap_header};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
+#[derive(Clone, Debug)]
+pub struct CheckpointEntry {
+    pub o_type: u32,
+    pub o_subtype: u32,
+    pub size: u32,
+    pub fs_oid: u64,
+    pub oid: Oid,
+    pub paddr: PAddr,
+}
+
 pub struct Container {
     pub disk: Disk,
     pub nx: Rc<[u8]>,
     pub checkpoint: PAddr,
     pub volumes: Vec<Volume>,
+    pub volume_oids: Vec<Oid>,
+    pub omap_header_addr: PAddr,
+    pub omap_root: PAddr,
     pub space: Vec<u8>,
+    pub checkpoint_objects: HashMap<Oid, Vec<u8>>,
+    pub checkpoint_entries: Vec<CheckpointEntry>,
     pub newer: Vec<NewerBlock>,
 }
 
@@ -70,19 +85,33 @@ impl Volume {
 
 impl Container {
     pub fn open(path: &str) -> Result<Self> {
-        let (mut disk, locator) = Disk::open(path)?;
+        Self::open_mode(path, false)
+    }
+
+    pub fn open_rw(path: &str) -> Result<Self> {
+        Self::open_mode(path, true)
+    }
+
+    fn open_mode(path: &str, write: bool) -> Result<Self> {
+        let (mut disk, locator) = if write {
+            Disk::open_rw(path)?
+        } else {
+            Disk::open(path)?
+        };
         let Checkpoint {
             address: checkpoint,
             nx,
             objects,
+            entries,
             newer,
         } = select(&mut disk, &locator)?;
         let xid = Xid(u64le(&nx, 16));
         let space = objects
             .get(&Oid(u64le(&nx, 152)))
-            .ok_or("missing checkpoint space manager")?;
+            .ok_or("missing checkpoint space manager")?
+            .clone();
         require(
-            u32le(space, 24) == 0x80000005,
+            u32le(&space, 24) == 0x80000005,
             "checkpoint space manager type",
         )?;
         let reaper = objects
@@ -90,9 +119,11 @@ impl Container {
             .ok_or("missing checkpoint reaper")?;
         check_reaper(reaper, &objects)?;
         require(u32le(&nx, 180) <= 100, "invalid container volume count")?;
-        let map_header = omap_header(&mut disk, PAddr(u64le(&nx, 160)))?;
+        let omap_header_addr = PAddr(u64le(&nx, 160));
+        let map_header = omap_header(&mut disk, omap_header_addr)?;
         let omap = PAddr(u64le(&map_header, 48));
         let mut volumes = Vec::new();
+        let mut volume_oids = Vec::new();
         for id in nx[184..984]
             .chunks_exact(8)
             .map(|b| Oid(u64le(b, 0)))
@@ -106,13 +137,19 @@ impl Container {
                 "volume omap identity",
             )?;
             volumes.push(Volume::load(data, xid, PAddr(0))?);
+            volume_oids.push(id);
         }
         Ok(Self {
             disk,
             nx,
             checkpoint,
             volumes,
-            space: space.clone(),
+            volume_oids,
+            omap_header_addr,
+            omap_root: omap,
+            space,
+            checkpoint_objects: objects,
+            checkpoint_entries: entries,
             newer,
         })
     }
@@ -124,6 +161,7 @@ struct Checkpoint {
     address: PAddr,
     nx: Rc<[u8]>,
     objects: Objects,
+    entries: Vec<CheckpointEntry>,
     newer: Vec<NewerBlock>,
 }
 
@@ -175,13 +213,14 @@ fn select(disk: &mut Disk, locator: &[u8]) -> Result<Checkpoint> {
             return Err(format!("{reason}, flags {flags:#x}"));
         }
         match checkpoint_objects(disk, &nx, address, xid) {
-            Ok(objects) => {
+            Ok((objects, entries)) => {
                 let mut newer = newer_blocks(disk, locator, Xid(xid), &rejected)?;
                 newer.extend(newer_data(disk, &nx, Xid(xid))?);
                 return Ok(Checkpoint {
                     address,
                     nx,
                     objects,
+                    entries,
                     newer,
                 });
             }
@@ -241,7 +280,12 @@ fn newer_data(disk: &mut Disk, nx: &[u8], selected: Xid) -> Result<Vec<NewerBloc
     Ok(newer)
 }
 
-fn checkpoint_objects(disk: &mut Disk, nx: &[u8], address: PAddr, xid: u64) -> Result<Objects> {
+fn checkpoint_objects(
+    disk: &mut Disk,
+    nx: &[u8],
+    address: PAddr,
+    xid: u64,
+) -> Result<(Objects, Vec<CheckpointEntry>)> {
     let count = u64::from(u32le(nx, 104));
     let base = u64le(nx, 112);
     let index = u64::from(u32le(nx, 136));
@@ -265,6 +309,7 @@ fn checkpoint_objects(disk: &mut Disk, nx: &[u8], address: PAddr, xid: u64) -> R
         "invalid checkpoint ring geometry",
     )?;
     let mut objects = HashMap::new();
+    let mut entries = Vec::new();
     let mut identities = HashSet::new();
     let mut occupied = HashSet::new();
     for i in 0..length - 1 {
@@ -312,6 +357,14 @@ fn checkpoint_objects(disk: &mut Disk, nx: &[u8], address: PAddr, xid: u64) -> R
             if volume == 0 {
                 objects.insert(oid, data);
             }
+            entries.push(CheckpointEntry {
+                o_type: u32le(entry, 0),
+                o_subtype: u32le(entry, 4),
+                size: size as u32,
+                fs_oid: volume,
+                oid,
+                paddr,
+            });
         }
     }
     for (offset, kind) in [(152, 0x80000005), (168, 0x80000011)] {
@@ -322,7 +375,7 @@ fn checkpoint_objects(disk: &mut Disk, nx: &[u8], address: PAddr, xid: u64) -> R
             "missing required checkpoint object",
         )?;
     }
-    Ok(objects)
+    Ok((objects, entries))
 }
 
 fn check_reaper(data: &[u8], objects: &Objects) -> Result<()> {

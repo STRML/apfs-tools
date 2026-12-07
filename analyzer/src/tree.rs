@@ -24,8 +24,15 @@ pub struct Node {
 }
 
 impl Node {
-    pub fn read(disk: &mut Disk, address: PAddr, root: bool, spec: Spec) -> Result<Self> {
-        let data = disk.object(address, if root { 2 } else { 3 })?;
+    pub fn raw_data(&self) -> &[u8] {
+        &self.data
+    }
+
+    pub fn footer(&self) -> Option<&[u8]> {
+        (self.end == self.data.len() - 40).then(|| &self.data[self.end..])
+    }
+
+    pub fn from_bytes(data: Rc<[u8]>, address: PAddr, root: bool, spec: Spec) -> Result<Self> {
         let flags = u16le(&data, 32);
         let level = u16le(&data, 34);
         let count = u32le(&data, 36) as usize;
@@ -70,6 +77,11 @@ impl Node {
         })
     }
 
+    pub fn read(disk: &mut Disk, address: PAddr, root: bool, spec: Spec) -> Result<Self> {
+        let data = disk.object(address, if root { 2 } else { 3 })?;
+        Self::from_bytes(data, address, root, spec)
+    }
+
     pub fn entry(&self, i: usize) -> Result<Record<'_>> {
         let (width, key_len, val_len, val_offset) = if let Some((k, v)) = self.layout {
             (4, k, v, 2)
@@ -83,9 +95,15 @@ impl Node {
         };
         let pos = self.toc + i * width;
         let k = self.keys + u16le(&self.data, pos) as usize;
+        let raw_v_off = u16le(&self.data, pos + val_offset);
+        if raw_v_off == 0xffff && self.level == 0 {
+            // BTOFF_INVALID ghost value (used by APFS free-queue trees for count == 1).
+            require(key_len >= 8 && k + key_len <= self.end, "invalid ghost B-tree key bounds")?;
+            return Ok((&self.data[k..k + key_len], &[]));
+        }
         let v = self
             .end
-            .checked_sub(u16le(&self.data, pos + val_offset) as usize)
+            .checked_sub(raw_v_off as usize)
             .ok_or("invalid B-tree value offset")?;
         require(
             key_len >= 8

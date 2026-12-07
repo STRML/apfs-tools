@@ -1,5 +1,5 @@
 use std::collections::{HashMap, HashSet, VecDeque};
-use std::fs::{File, Metadata};
+use std::fs::{File, Metadata, OpenOptions};
 use std::os::unix::fs::FileExt;
 use std::os::unix::fs::FileTypeExt;
 use std::rc::Rc;
@@ -25,6 +25,106 @@ pub fn u32le(b: &[u8], i: usize) -> u32 {
 }
 pub fn u64le(b: &[u8], i: usize) -> u64 {
     u64::from_le_bytes(b[i..i + 8].try_into().unwrap())
+}
+pub fn put_u16le(b: &mut [u8], i: usize, v: u16) {
+    b[i..i + 2].copy_from_slice(&v.to_le_bytes());
+}
+pub fn put_u32le(b: &mut [u8], i: usize, v: u32) {
+    b[i..i + 4].copy_from_slice(&v.to_le_bytes());
+}
+pub fn put_u64le(b: &mut [u8], i: usize, v: u64) {
+    b[i..i + 8].copy_from_slice(&v.to_le_bytes());
+}
+
+/// Write obj_phys_t header fields and Fletcher-64 checksum over the whole buffer.
+pub fn seal_object(b: &mut [u8], oid: u64, xid: u64, o_type: u32, o_subtype: u32) {
+    debug_assert!(b.len() >= BLOCK as usize && b.len() % BLOCK as usize == 0);
+    put_u64le(b, 8, oid);
+    put_u64le(b, 16, xid);
+    put_u32le(b, 24, o_type);
+    put_u32le(b, 28, o_subtype);
+    let cksum = fletcher(b);
+    put_u64le(b, 0, cksum);
+}
+
+/// Pure-Rust SHA-256 (FIPS 180-4) for deterministic plan digests and undo journal integrity.
+pub fn sha256(data: &[u8]) -> [u8; 32] {
+    const K: [u32; 64] = [
+        0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4,
+        0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe,
+        0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f,
+        0x4a7484aa, 0x5cb0a9dc, 0x76f988da, 0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7,
+        0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc,
+        0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b,
+        0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070, 0x19a4c116,
+        0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+        0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7,
+        0xc67178f2,
+    ];
+    let mut h: [u32; 8] = [
+        0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab,
+        0x5be0cd19,
+    ];
+    let bit_len = (data.len() as u64).wrapping_mul(8);
+    let mut msg = data.to_vec();
+    msg.push(0x80);
+    while msg.len() % 64 != 56 {
+        msg.push(0);
+    }
+    msg.extend_from_slice(&bit_len.to_be_bytes());
+    for chunk in msg.chunks_exact(64) {
+        let mut w = [0u32; 64];
+        for (i, word) in chunk.chunks_exact(4).enumerate() {
+            w[i] = u32::from_be_bytes(word.try_into().unwrap());
+        }
+        for i in 16..64 {
+            let s0 = w[i - 15].rotate_right(7) ^ w[i - 15].rotate_right(18) ^ (w[i - 15] >> 3);
+            let s1 = w[i - 2].rotate_right(17) ^ w[i - 2].rotate_right(19) ^ (w[i - 2] >> 10);
+            w[i] = w[i - 16]
+                .wrapping_add(s0)
+                .wrapping_add(w[i - 7])
+                .wrapping_add(s1);
+        }
+        let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut hh] = h;
+        for i in 0..64 {
+            let s1 = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
+            let ch = (e & f) ^ ((!e) & g);
+            let t1 = hh
+                .wrapping_add(s1)
+                .wrapping_add(ch)
+                .wrapping_add(K[i])
+                .wrapping_add(w[i]);
+            let s0 = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
+            let maj = (a & b) ^ (a & c) ^ (b & c);
+            let t2 = s0.wrapping_add(maj);
+            hh = g;
+            g = f;
+            f = e;
+            e = d.wrapping_add(t1);
+            d = c;
+            c = b;
+            b = a;
+            a = t1.wrapping_add(t2);
+        }
+        for (slot, delta) in h.iter_mut().zip([a, b, c, d, e, f, g, hh]) {
+            *slot = slot.wrapping_add(delta);
+        }
+    }
+    let mut out = [0u8; 32];
+    for (i, word) in h.iter().enumerate() {
+        out[i * 4..i * 4 + 4].copy_from_slice(&word.to_be_bytes());
+    }
+    out
+}
+
+pub fn sha256_hex(data: &[u8]) -> String {
+    use std::fmt::Write;
+    let digest = sha256(data);
+    let mut s = String::with_capacity(64);
+    for b in digest {
+        write!(s, "{b:02x}").unwrap();
+    }
+    s
 }
 
 pub fn require(ok: bool, reason: &str) -> Result<()> {
@@ -66,12 +166,24 @@ pub struct Disk {
 
 impl Disk {
     pub fn open(path: &str) -> Result<(Self, Vec<u8>)> {
+        Self::open_mode(path, false)
+    }
+
+    pub fn open_rw(path: &str) -> Result<(Self, Vec<u8>)> {
+        Self::open_mode(path, true)
+    }
+
+    fn open_mode(path: &str, write: bool) -> Result<(Self, Vec<u8>)> {
         let meta = std::fs::metadata(path).map_err(|e| format!("stat image: {e}"))?;
         require(
             readable(&meta),
             "image must be a regular file or a raw disk device",
         )?;
-        let file = File::open(path).map_err(|e| format!("open image: {e}"))?;
+        let file = OpenOptions::new()
+            .read(true)
+            .write(write)
+            .open(path)
+            .map_err(|e| format!("open image: {e}"))?;
         let meta = file.metadata().map_err(|e| e.to_string())?;
         require(
             readable(&meta),
@@ -90,6 +202,47 @@ impl Disk {
             verified: HashSet::new(),
         };
         Ok((disk, nx))
+    }
+
+    pub fn write_block(&mut self, address: PAddr, data: &[u8]) -> Result<()> {
+        require(
+            data.len() == BLOCK as usize && address.0 < self.blocks,
+            "write_block length or address out of bounds",
+        )?;
+        self.file
+            .write_all_at(data, self.offset + address.0 * BLOCK)
+            .map_err(|e| format!("write block {:#x}: {e}", address.0))?;
+        let key = BlockNum(address.0);
+        self.cache.remove(&key);
+        self.verified.remove(&key);
+        self.lru.retain(|n| *n != key);
+        Ok(())
+    }
+
+    pub fn write_span(&mut self, address: PAddr, data: &[u8]) -> Result<()> {
+        require(
+            !data.is_empty() && data.len() % BLOCK as usize == 0,
+            "write_span must be a non-empty multiple of 4096 bytes",
+        )?;
+        let count = (data.len() / BLOCK as usize) as u64;
+        require(
+            address.0 < self.blocks && count <= self.blocks - address.0,
+            "write_span range outside container",
+        )?;
+        self.file
+            .write_all_at(data, self.offset + address.0 * BLOCK)
+            .map_err(|e| format!("write span {:#x} ({count} blocks): {e}", address.0))?;
+        for b in address.0..address.0 + count {
+            let key = BlockNum(b);
+            self.cache.remove(&key);
+            self.verified.remove(&key);
+            self.lru.retain(|n| *n != key);
+        }
+        Ok(())
+    }
+
+    pub fn flush(&self) -> Result<()> {
+        self.file.sync_all().map_err(|e| format!("flush image: {e}"))
     }
 
     pub fn raw(&mut self, address: PAddr) -> Result<Rc<[u8]>> {

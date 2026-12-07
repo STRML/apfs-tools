@@ -4,6 +4,7 @@ use std::rc::Rc;
 
 pub const DEFAULT_BAND_SIZE: u64 = 64 * 1024 * 1024;
 
+#[derive(Clone, Debug)]
 pub struct Bands {
     pub size: u64,
     pub candidates: u64,

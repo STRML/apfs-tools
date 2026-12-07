@@ -1,15 +1,33 @@
-# apfs-analyze
+# apfs-analyze & apfs-prune
 
-Read-only analyzer for raw images of 4 KiB APFS containers. It accepts a whole
-container or finds one inside a partitioned image. The Rust build uses only the
-standard library.
+Offline APFS container analyzer (`apfs-analyze`) and copy-on-write snapshot pruner (`apfs-prune`) for raw images and `/dev/rdiskN` devices with 4 KiB APFS containers. It accepts a whole container or finds one inside a GPT-partitioned image. The Rust crate uses `#![forbid(unsafe_code)]` and zero external dependencies.
 
 ```sh
+# Read-only analysis
 apfs-analyze info IMAGE --json
 apfs-analyze versions IMAGE /absolute/path --json
 apfs-analyze versions IMAGE --suffix Data/vm.hds 'Macintosh HD - Data/vm.hds' --json
 apfs-analyze plan-size IMAGE --suffix Data/Users/admin/Data/vm/vm.hds --json
 apfs-analyze plan-size IMAGE /absolute/path --band-size 67108864 --json
+
+# Offline CoW snapshot pruning (files, multiple paths, or --recursive directories)
+apfs-prune info IMAGE [--json]
+apfs-prune plan IMAGE [--suffix] [--recursive] [--snapshots-only] [--band-size BYTES] [--image-offset BYTES] PATH... [--json]
+apfs-prune commit IMAGE [--suffix] [--recursive] [--snapshots-only] --plan DIGEST --commit [--journal PATH] PATH... [--json]
+apfs-prune undo IMAGE --journal PATH --commit [--json]
+```
+
+## `apfs-prune` design & safety guarantees
+
+- **Two-phase commit:** `plan` is read-only and computes a deterministic SHA-256 digest over container UUID, checkpoint XID/block, target paths, per-view edits, and freed physical ranges. `commit` re-plans, refuses if the image changed or any admission gate fails, and requires both `--plan DIGEST` and `--commit`.
+- **Recursive directory pruning:** `--recursive` collects all descendant files, subdirectories, symlinks, inline and stream-backed xattrs, and intra-subtree clones/hard links. Any extent, data stream, or hard link shared with a non-target file outside the pruned set is refused before any write.
+- **Copy-on-write across snapshots and live:** Allocates fresh virtual OIDs with backdated `o_xid = ok_xid = snap_xid` and `ov_size=4096` deleted markers at the next view, closes over shared B-tree nodes across all views (including live), surgically rebases overlapping delta `extentref` records, updates 16 TB CAB/CIB Space Manager bitmaps and IP bitmap rings, queues freed blocks into `SFQ_IP`/`SFQ_MAIN`, and writes in 4 ordered stages with `sync_all()` after each stage.
+- **Rollback:** `--journal PATH` records pre-images of every overwritten block with a SHA-256 manifest; `undo` restores the exact pre-commit state and refuses if the image was modified afterward.
+
+Run unit and synthetic container tests with:
+
+```sh
+cargo test --test writer_unit
 ```
 
 `--suffix` resolves the path below the single top-level `*.backup` or

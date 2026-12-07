@@ -4,9 +4,17 @@ version = "0.1.0"
 edition = "2021"
 license = "MIT"
 
+[lib]
+name = "apfs_tools"
+path = "src/lib.rs"
+
 [[bin]]
 name = "apfs-analyze"
 path = "src/main.rs"
+
+[[bin]]
+name = "apfs-prune"
+path = "src/bin/apfs-prune.rs"
 
 [dependencies]
 

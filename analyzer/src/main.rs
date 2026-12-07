@@ -1,18 +1,8 @@
 #![forbid(unsafe_code)]
-mod container;
-mod disk;
-mod extentref;
-mod fs;
-mod json;
-mod names;
-mod plan;
-mod snapshot;
-mod space;
-mod tree;
-
-use container::{Container, NewerBlock, Volume};
-use disk::*;
-use json::{array, nullable, object, quote};
+use apfs_tools::container::{Container, NewerBlock, Volume};
+use apfs_tools::disk::*;
+use apfs_tools::json::{self, array, nullable, object, quote};
+use apfs_tools::{disk, extentref, fs, plan, snapshot, space};
 
 fn main() {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
