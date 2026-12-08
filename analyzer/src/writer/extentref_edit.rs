@@ -3,7 +3,7 @@ use crate::extentref::{union, Blocks};
 use crate::fs::View;
 use crate::tree::*;
 use crate::writer::target::ViewTarget;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 /// One physical extentref B-tree record (`j_phys_ext_key_t` -> `j_phys_ext_val_t`).
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -77,17 +77,141 @@ fn coverage_events(ranges: &[Blocks]) -> BTreeMap<u64, i64> {
     events
 }
 
-fn read_overlapping_records(
+fn decode_ext_record(key: &[u8], val: &[u8], blocks: u64) -> Result<ExtRecord> {
+    let (start, kind) = prefix(key);
+    require(
+        kind == 2 && key.len() == 8 && val.len() == 20,
+        "invalid physical extent record",
+    )?;
+    let raw = u64le(val, 0);
+    let length = raw & ID_MASK;
+    require(
+        length > 0 && start < blocks && length <= blocks - start,
+        "invalid physical extent range",
+    )?;
+    let end = start + length;
+    let count = i64::from(u32le(val, 16) as i32);
+    let owner = u64le(val, 8);
+    let is_new = match raw >> 60 {
+        1 if count > 0 && owner > 0 && owner <= ID_MASK => true,
+        2 if owner == u64::MAX => false,
+        k => {
+            return Err(format!(
+                "unsupported extentref kind {k}, owner {owner:#x}, count {count} at {start}"
+            ))
+        }
+    };
+    Ok(ExtRecord {
+        start,
+        end,
+        count,
+        is_new,
+        owner,
+    })
+}
+
+fn walk_extentref_spans(
     disk: &mut Disk,
-    view: &View,
+    tree: Tree,
+    oid: Oid,
+    expected_level: Option<u16>,
+    spans: &[Blocks],
+    result: &mut BTreeMap<u64, ExtRecord>,
+    leaf_intervals: &mut Vec<(u64, u64)>,
+) -> Result<()> {
+    if spans.is_empty() {
+        return Ok(());
+    }
+    let node = tree.node(disk, oid, expected_level)?;
+    if node.count == 0 {
+        return Ok(());
+    }
+    if node.level == 0 {
+        let blocks = disk.blocks;
+        let first_start = prefix(node.entry(0)?.0).0;
+        let last_start = prefix(node.entry(node.count - 1)?.0).0;
+        leaf_intervals.push((first_start, last_start));
+        let max_end = spans[spans.len() - 1].end;
+        let mut si = 0usize;
+        for i in 0..node.count {
+            let (key, val) = node.entry(i)?;
+            let (start, kind) = prefix(key);
+            require(
+                kind == 2 && key.len() == 8 && val.len() == 20,
+                "invalid physical extent record",
+            )?;
+            if start >= max_end {
+                break;
+            }
+            while si < spans.len() && spans[si].end <= start {
+                si += 1;
+            }
+            if si == spans.len() {
+                break;
+            }
+            let length = u64le(val, 0) & ID_MASK;
+            let end = start.saturating_add(length);
+            if end > spans[si].start {
+                let rec = decode_ext_record(key, val, blocks)?;
+                require(
+                    result.insert(rec.start, rec).is_none_or(|old| old == rec),
+                    "conflicting physical extent records at one address",
+                )?;
+            }
+        }
+        return Ok(());
+    }
+    let mut children = Vec::with_capacity(node.count);
+    for c in 0..node.count {
+        let (key, val) = node.entry(c)?;
+        let (start, kind) = prefix(key);
+        require(
+            kind == 2 && key.len() == 8 && val.len() == 8,
+            "invalid extentref internal entry",
+        )?;
+        children.push((start, Oid(u64le(val, 0))));
+    }
+    let child_level = Some(node.level - 1);
+    for c in 0..children.len() {
+        let low_bound = children[c].0;
+        let high_bound = if c + 1 < children.len() {
+            children[c + 1].0
+        } else {
+            u64::MAX
+        };
+        let lo = spans.partition_point(|s| s.end <= low_bound);
+        let hi = if high_bound == u64::MAX {
+            spans.len()
+        } else {
+            spans.partition_point(|s| s.start <= high_bound)
+        };
+        if lo < hi {
+            walk_extentref_spans(
+                disk,
+                tree,
+                children[c].1,
+                child_level,
+                &spans[lo..hi],
+                result,
+                leaf_intervals,
+            )?;
+        }
+    }
+    Ok(())
+}
+
+fn read_overlapping_records_into(
+    disk: &mut Disk,
+    extentref_root: PAddr,
     newest: Xid,
     spans: &[Blocks],
-) -> Result<Vec<ExtRecord>> {
-    if view.extentref.0 == 0 || spans.is_empty() {
-        return Ok(Vec::new());
+    result: &mut BTreeMap<u64, ExtRecord>,
+) -> Result<()> {
+    if extentref_root.0 == 0 || spans.is_empty() {
+        return Ok(());
     }
     let tree = Tree {
-        root: Oid(view.extentref.0),
+        root: Oid(extentref_root.0),
         xid: newest,
         omap: None,
         spec: Spec {
@@ -97,62 +221,81 @@ fn read_overlapping_records(
         },
     };
     let blocks = disk.blocks;
-    let mut result = BTreeMap::new();
+    let mut leaf_intervals = Vec::new();
+    walk_extentref_spans(
+        disk,
+        tree,
+        tree.root,
+        None,
+        spans,
+        result,
+        &mut leaf_intervals,
+    )?;
+
+    // For any span whose `start` was not inside `[first, last]` of any visited leaf,
+    // check its single predecessor record via `floor_key` so boundary-crossing extents
+    // living at the tail of an unvisited preceding leaf are never missed.
+    let mut li = 0usize;
+    let mut checked_floor_keys: BTreeSet<Vec<u8>> = BTreeSet::new();
     for span in spans {
+        while li < leaf_intervals.len() && leaf_intervals[li].1 < span.start {
+            li += 1;
+        }
+        let covered = li < leaf_intervals.len()
+            && leaf_intervals[li].0 <= span.start
+            && span.start <= leaf_intervals[li].1;
+        if covered {
+            continue;
+        }
         let low = record_key(span.start, 2);
-        let high = record_key(span.end - 1, 2);
-        let first = tree.floor_key(disk, &low, by_prefix)?;
-        let range = KeyRange {
-            low: first.as_deref().unwrap_or(&low),
-            high: &high,
-            compare: by_prefix,
-        };
-        tree.walk(disk, Some(range), |_, (key, val)| {
-            let (start, kind) = prefix(key);
-            require(
-                kind == 2 && key.len() == 8 && val.len() == 20,
-                "invalid physical extent record",
-            )?;
-            let raw = u64le(val, 0);
-            let length = raw & ID_MASK;
-            require(
-                length > 0 && start < blocks && length <= blocks - start,
-                "invalid physical extent range",
-            )?;
-            let end = start + length;
-            if end <= span.start {
-                return Ok(());
+        if let Some(fk) = tree.floor_key(disk, &low, by_prefix)? {
+            if checked_floor_keys.insert(fk.clone()) {
+                tree.walk(disk, Some(KeyRange::one(&fk, by_prefix)), |_, (key, val)| {
+                    let rec = decode_ext_record(key, val, blocks)?;
+                    if rec.end > span.start {
+                        require(
+                            result.insert(rec.start, rec).is_none_or(|old| old == rec),
+                            "conflicting physical extent records at one address",
+                        )?;
+                    }
+                    Ok(())
+                })?;
             }
-            let count = i64::from(u32le(val, 16) as i32);
-            let owner = u64le(val, 8);
-            let is_new = match raw >> 60 {
-                1 if count > 0 && owner > 0 && owner <= ID_MASK => true,
-                2 if owner == u64::MAX => false,
-                k => {
-                    return Err(format!(
-                        "unsupported extentref kind {k}, owner {owner:#x}, count {count} at {start}"
-                    ))
-                }
-            };
-            let rec = ExtRecord {
-                start,
-                end,
-                count,
-                is_new,
-                owner,
-            };
-            require(
-                result.insert(start, rec).is_none_or(|old| old == rec),
-                "conflicting physical extent records at one address",
-            )
-        })?;
+        }
     }
+
     let mut prev_end = 0;
     for rec in result.values() {
         require(rec.start >= prev_end, "overlapping physical extent records")?;
         prev_end = rec.end;
     }
-    Ok(result.into_values().collect())
+    Ok(())
+}
+
+fn diff_spans(next: &[Blocks], prev: &[Blocks]) -> Vec<Blocks> {
+    let mut out = Vec::new();
+    let mut pi = 0usize;
+    for n in next {
+        let mut cur = n.start;
+        while pi < prev.len() && prev[pi].end <= cur {
+            pi += 1;
+        }
+        let mut pj = pi;
+        while pj < prev.len() && prev[pj].start < n.end {
+            if prev[pj].start > cur {
+                out.push(cur..prev[pj].start);
+            }
+            cur = cur.max(prev[pj].end);
+            if cur >= n.end {
+                break;
+            }
+            pj += 1;
+        }
+        if cur < n.end {
+            out.push(cur..n.end);
+        }
+    }
+    out
 }
 
 /// Compute exact surgical delta extentref mutations across all views (snapshots + live)
@@ -188,23 +331,28 @@ pub fn plan_extentref_rebase(
     // read view B's records over [100..200) so re-encoding the untouched [100..120) and [150..200)
     // halves knows view B's state across the full split record!
     let mut query_spans = initial_targets.clone();
-    let mut inventory: Vec<Vec<ExtRecord>>;
+    let mut pending_spans = initial_targets.clone();
+    let mut by_root: HashMap<u64, BTreeMap<u64, ExtRecord>> = HashMap::new();
     loop {
-        inventory = views
-            .iter()
-            .map(|view| {
-                read_overlapping_records(disk, view, newest, &query_spans).map_err(|e| {
+        let mut queried_roots: BTreeSet<u64> = BTreeSet::new();
+        for view in views {
+            let root = view.extentref.0;
+            if root == 0 || !queried_roots.insert(root) {
+                continue;
+            }
+            let map = by_root.entry(root).or_default();
+            read_overlapping_records_into(disk, view.extentref, newest, &pending_spans, map)
+                .map_err(|e| {
                     format!(
                         "extentrefs for view {} (xid {}): {e}",
                         view.name, view.volume.xid.0
                     )
-                })
-            })
-            .collect::<Result<Vec<_>>>()?;
+                })?;
+        }
 
         let mut expanded = query_spans.clone();
-        for recs in &inventory {
-            for r in recs {
+        for recs in by_root.values() {
+            for r in recs.values() {
                 expanded.push(r.start..r.end);
             }
         }
@@ -212,8 +360,18 @@ pub fn plan_extentref_rebase(
         if next_spans == query_spans {
             break;
         }
+        pending_spans = diff_spans(&next_spans, &query_spans);
         query_spans = next_spans;
     }
+    let inventory: Vec<Vec<ExtRecord>> = views
+        .iter()
+        .map(|view| {
+            by_root
+                .get(&view.extentref.0)
+                .map(|m| m.values().copied().collect())
+                .unwrap_or_default()
+        })
+        .collect();
 
     // Step 2: Partition `query_spans` into elementary segments at every record and target boundary.
     let mut boundaries = BTreeSet::new();

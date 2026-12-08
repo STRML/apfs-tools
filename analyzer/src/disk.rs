@@ -7,6 +7,7 @@ use std::rc::Rc;
 pub type Result<T> = std::result::Result<T, String>;
 pub const BLOCK: u64 = 4096;
 pub const ID_MASK: u64 = (1 << 60) - 1;
+const CACHE_CAPACITY: usize = 65_536;
 
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct PAddr(pub u64);
@@ -135,6 +136,26 @@ pub fn require(ok: bool, reason: &str) -> Result<()> {
     }
 }
 
+/// Flush file or raw disk contents to durable storage.
+///
+/// On Apple platforms, both `File::sync_all` and `File::sync_data` use
+/// `fcntl(F_FULLFSYNC)`, which returns `ENOTTY` (25), `ENOTSUP` (45),
+/// `EOPNOTSUPP` (102), or `EINVAL` (22) on raw `/dev/rdisk*` character devices
+/// (whose writes are already unbuffered) as well as VirtioFS and SMB mounts.
+/// Tolerate only those unsupported-ioctl errors so real I/O failures still fail.
+pub fn sync_file(file: &File) -> std::io::Result<()> {
+    match file.sync_all() {
+        Ok(()) => Ok(()),
+        #[cfg(target_vendor = "apple")]
+        Err(e) if matches!(e.raw_os_error(), Some(22 | 25 | 45 | 102)) => match file.sync_data() {
+            Ok(()) => Ok(()),
+            Err(e2) if matches!(e2.raw_os_error(), Some(22 | 25 | 45 | 102)) => Ok(()),
+            Err(e2) => Err(e2),
+        },
+        Err(e) => Err(e),
+    }
+}
+
 pub fn fletcher(b: &[u8]) -> u64 {
     const MOD: u64 = u32::MAX as u64;
     let mut a = 0;
@@ -215,7 +236,6 @@ impl Disk {
         let key = BlockNum(address.0);
         self.cache.remove(&key);
         self.verified.remove(&key);
-        self.lru.retain(|n| *n != key);
         Ok(())
     }
 
@@ -236,27 +256,27 @@ impl Disk {
             let key = BlockNum(b);
             self.cache.remove(&key);
             self.verified.remove(&key);
-            self.lru.retain(|n| *n != key);
         }
         Ok(())
     }
 
     pub fn flush(&self) -> Result<()> {
-        self.file.sync_all().map_err(|e| format!("flush image: {e}"))
+        sync_file(&self.file).map_err(|e| format!("flush image: {e}"))
     }
 
     pub fn raw(&mut self, address: PAddr) -> Result<Rc<[u8]>> {
         let key = BlockNum(address.0);
         if let Some(data) = self.cache.get(&key) {
-            self.lru.retain(|n| *n != key);
-            self.lru.push_back(key);
             return Ok(data.clone());
         }
         let data: Rc<[u8]> = self.span(address, 1)?.into();
-        if self.lru.len() == 512 {
-            let evicted = self.lru.pop_front().unwrap();
-            self.cache.remove(&evicted);
-            self.verified.remove(&evicted);
+        if self.cache.len() >= CACHE_CAPACITY {
+            while let Some(evicted) = self.lru.pop_front() {
+                if self.cache.remove(&evicted).is_some() {
+                    self.verified.remove(&evicted);
+                    break;
+                }
+            }
         }
         self.lru.push_back(key);
         self.cache.insert(key, data.clone());

@@ -1130,7 +1130,7 @@ fn write_undo_journal(
     let mut f = File::create(path).map_err(|e| format!("create undo journal {path}: {e}"))?;
     f.write_all(&payload)
         .and_then(|_| f.write_all(&checksum))
-        .and_then(|_| f.sync_all())
+        .and_then(|_| sync_file(&f))
         .map_err(|e| format!("write undo journal {path}: {e}"))?;
     Ok(())
 }
